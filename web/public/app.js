@@ -139,6 +139,44 @@ function afis(f, ekstra = '') {
   return `<div class="afis"><img src="${esc(f.AfisURL)}" alt="${esc(f.Baslik)}" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span hidden>${bas(f.Baslik)}</span>${ekstra}</div>`;
 }
 
+function gunlukSatirHtml(g, silButonu = false) {
+  const turler = (g.Turler || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const altMeta = [
+    g.OrijinalBaslik && g.OrijinalBaslik !== g.Baslik ? g.OrijinalBaslik : '',
+    g.VizyonYili,
+    g.SureDakika ? `${g.SureDakika} dk` : '',
+  ].filter(Boolean).join(' · ');
+
+  return `
+    <article class="gunluk-satir">
+      <a href="#/film/${g.FilmID}">
+        ${afis(g, g.Puan != null ? `<span class="afis-puan-rozet">${yildiz(g.Puan)}</span>` : '')}
+      </a>
+      <div class="gunluk-govde">
+        <div class="satir" style="justify-content:space-between;align-items:flex-start;gap:.75rem">
+          <div>
+            <a href="#/film/${g.FilmID}" class="gunluk-baslik">${esc(g.Baslik)}</a>
+            <div class="soluk" style="font-size:.86rem;margin-top:.2rem">${esc(altMeta)}</div>
+          </div>
+          <div class="satir">
+            <span class="etiket" style="margin:0">📅 ${tarih(g.IzlenmeTarihi)}</span>
+            ${silButonu ? `<button type="button" class="ikincil kucuk" data-gunluk-sil="${g.GunlukID}">Sil</button>` : ''}
+          </div>
+        </div>
+        <div class="satir" style="gap:.5rem">
+          <div class="gunluk-puan-satir">
+            ${yildizGoruntu(g.Puan)}
+            ${g.Puan != null ? `<span class="puan">${Number(g.Puan).toFixed(1)} / 5.0</span>` : ''}
+          </div>
+          ${turler.map((t) => `<span class="etiket" style="margin:0">${esc(t)}</span>`).join('')}
+        </div>
+        ${g.IncelemeMetni
+          ? `<p class="gunluk-inceleme">${esc(g.IncelemeMetni)}</p>`
+          : '<p class="soluk" style="margin:0;font-size:.88rem">İnceleme notu eklenmemiş.</p>'}
+      </div>
+    </article>`;
+}
+
 function sekmeBagla(kok, varsayilan) {
   const butonlar = [...kok.querySelectorAll('[data-sekme-btn]')];
   const paneller = [...kok.querySelectorAll('[data-sekme-panel]')];
@@ -305,14 +343,19 @@ const sayfalar = {
       <div class="kadro-izgara">
         ${f.kadro.map((k) => `
           <div class="kadro-kart">
-            <a href="#/kisi/${k.KisiID}" class="kadro-sol">
-              ${kisiAvatar(k, 'kadro-avatar')}
-              <div style="min-width:0">
-                <span class="kadro-ad">${esc(k.AdSoyad)}</span>
+            <a href="#/kisi/${k.KisiID}" class="kadro-dikey-link">
+              <div class="kadro-foto">
+                ${k.FotoURL
+                  ? `<img src="${esc(k.FotoURL)}" alt="${esc(k.AdSoyad)}" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span hidden>${bas(k.AdSoyad)}</span>`
+                  : `<span>${bas(k.AdSoyad)}</span>`}
+                ${k.RolTipi === 'Yonetmen' ? '<span class="kadro-rozet">Yönetmen</span>' : ''}
+              </div>
+              <div class="kadro-bilgi">
+                <span class="kadro-ad" title="${esc(k.AdSoyad)}">${esc(k.AdSoyad)}</span>
                 <span class="kadro-rol">${k.RolTipi === 'Yonetmen' ? 'Yönetmen' : esc(k.KarakterAdi || 'Oyuncu')}</span>
               </div>
             </a>
-            ${admin ? `<button class="ikincil kucuk" data-kadro-sil="${k.KadroID}" title="Kadrodan çıkar">×</button>` : ''}
+            ${admin ? `<button class="ikincil kucuk kadro-sil-btn" data-kadro-sil="${k.KadroID}" title="Kadrodan çıkar">×</button>` : ''}
           </div>`).join('') || '<p class="soluk">Kadro bilgisi yok.</p>'}
       </div>
       ${admin ? `
@@ -498,12 +541,10 @@ const sayfalar = {
             <p style="margin:.4rem 0 0;color:var(--ikincil-yazi)">${esc(l.Aciklama || '')}</p>
           </a>`).join('') || '<p class="soluk">Herkese açık liste yok.</p>'}
       </div>
-      <h2>Son izlemeleri</h2>
-      <table class="liste-tablo"><thead><tr><th>Tarih</th><th>Film</th><th>Puan</th><th>İnceleme</th></tr></thead><tbody>
-        ${p.gunluk.map((g) => `<tr><td>${tarih(g.IzlenmeTarihi)}</td><td><a href="#/film/${g.FilmID}">${esc(g.Baslik)}</a> (${g.VizyonYili})</td>
-          <td class="puan">${yildizGoruntu(g.Puan)}</td><td class="soluk">${esc((g.IncelemeMetni || '').slice(0, 100))}</td></tr>`).join('')
-          || '<tr><td colspan="4" class="soluk">Henüz izleme kaydı yok.</td></tr>'}
-      </tbody></table>`;
+      <h2>Son izlemeleri (${p.gunluk.length})</h2>
+      <div class="gunluk-liste">
+        ${p.gunluk.map((g) => gunlukSatirHtml(g, false)).join('') || '<p class="soluk">Henüz izleme kaydı yok.</p>'}
+      </div>`;
   },
 
   async listeler() {
@@ -750,24 +791,11 @@ const sayfalar = {
     const toplamMac = adaylar.length - 1;
     let sampiyon = null;
     let kilitli = false;
-    let gecenSaniye = 0;
-    const baslangicMs = Date.now();
     let sonSonucVerisi = {
       toplamSecim: veri.toplamSecim,
       enCokKazananlar: veri.enCokKazananlar || [],
       sonSonuclar: veri.sonSonuclar || [],
     };
-
-    const guncelleSayac = () => {
-      const el = document.getElementById('turnuvaSayac');
-      if (el) el.textContent = `⏱ ${saatFormat(gecenSaniye)}`;
-    };
-    const timer = setInterval(() => {
-      if (!sampiyon) {
-        gecenSaniye = Math.floor((Date.now() - baslangicMs) / 1000);
-        guncelleSayac();
-      }
-    }, 500);
 
     const tusDinle = (ev) => {
       if (sampiyon || kilitli) return;
@@ -777,7 +805,6 @@ const sayfalar = {
     };
     window.addEventListener('keydown', tusDinle);
     aktifTemizle = () => {
-      clearInterval(timer);
       window.removeEventListener('keydown', tusDinle);
     };
 
@@ -869,7 +896,6 @@ const sayfalar = {
             <p class="soluk" style="margin:.15rem 0 0">${esc(tr.Aciklama || '')}</p>
           </div>
           <div class="satir">
-            <span class="sure-rozet" id="turnuvaSayac">⏱ ${saatFormat(gecenSaniye)}</span>
             ${veri.uygunBoyutlar.map((b) => `
               <a href="#/turnuva/${esc(tr.Slug)}?boyut=${b}">
                 <button type="button" class="${b === veri.boyut ? '' : 'ikincil'} kucuk">${b}'li</button>
@@ -892,7 +918,6 @@ const sayfalar = {
               <div class="satir">
                 <a href="${esc(sampiyon.link)}"><button type="button">Detay Sayfasına Git</button></a>
                 <button type="button" class="ikincil" id="tekrarOyna">Tekrar Oyna</button>
-                <span class="sure-rozet">⏱ Tamamlama: ${sureFormat(gecenSaniye)}</span>
               </div>
             </div>
           </div>
@@ -944,12 +969,12 @@ const sayfalar = {
           </div>
           <div>
             <h2>Son Turnuva Seçimleri</h2>
-            <table class="liste-tablo"><thead><tr><th>Kullanıcı</th><th>1. Seçilen</th><th>Boyut</th><th>Süre</th></tr></thead><tbody>
+            <table class="liste-tablo"><thead><tr><th>Kullanıcı</th><th>1. Seçilen</th><th>Boyut</th><th>Tarih</th></tr></thead><tbody>
               ${sonSonucVerisi.sonSonuclar.map((s) => `<tr>
                 <td>${s.KullaniciID ? `<a href="#/kullanici/${s.KullaniciID}">${esc(s.KullaniciAdi)}</a>` : esc(s.KullaniciAdi)}</td>
                 <td><a href="#/${s.KazananTipi === 'Film' ? 'film' : 'kisi'}/${s.KazananID}">${esc(s.Ad)}</a></td>
                 <td class="soluk">${s.Boyut}'li</td>
-                <td>${s.SureSaniye != null ? `<span class="sure-rozet">⏱ ${sureFormat(s.SureSaniye)}</span>` : '–'}</td>
+                <td class="soluk">${tarih(s.TamamlanmaTarihi)}</td>
               </tr>`).join('') || '<tr><td colspan="4" class="soluk">Henüz kayıt yok.</td></tr>'}
             </tbody></table>
           </div>
@@ -987,12 +1012,10 @@ const sayfalar = {
         macIdx = 0;
       } else {
         sampiyon = kazanan;
-        gecenSaniye = Math.max(1, Math.floor((Date.now() - baslangicMs) / 1000));
-        clearInterval(timer);
         try {
           const r = await api(`/api/turnuvalar/${encodeURIComponent(tr.Slug)}/sonuc`, {
             method: 'POST',
-            body: { kazananId: kazanan.id, boyut: veri.boyut, sureSaniye: gecenSaniye },
+            body: { kazananId: kazanan.id, boyut: veri.boyut },
           });
           sonSonucVerisi = {
             toplamSecim: r.toplamSecim,
@@ -1158,7 +1181,7 @@ const sayfalar = {
         <span class="avatar buyuk">${bas(p.kullanici.KullaniciAdi)}</span>
         <div>
           <h1>${esc(p.kullanici.KullaniciAdi)}</h1>
-          <p class="soluk" style="margin:0">${[p.kullanici.Eposta, p.kullanici.TelefonNo, p.kullanici.Rol].filter(Boolean).map(esc).join(' · ')}</p>
+          <p class="soluk" style="margin:0">${[p.kullanici.Eposta, p.kullanici.Rol].filter(Boolean).map(esc).join(' · ')}</p>
         </div>
       </div>
 
@@ -1178,30 +1201,50 @@ const sayfalar = {
       </div>
 
       <div data-sekme-panel="gunluk">
-        <table class="liste-tablo"><thead><tr><th>Tarih</th><th></th><th>Film</th><th>Puan</th><th>İnceleme</th><th></th></tr></thead><tbody>
-          ${p.gunluk.map((g) => `<tr>
-            <td class="soluk">${tarih(g.IzlenmeTarihi)}</td>
-            <td style="width:46px">${g.AfisURL ? `<img class="mini-afis" src="${esc(g.AfisURL)}" alt="">` : ''}</td>
-            <td><a href="#/film/${g.FilmID}"><strong>${esc(g.Baslik)}</strong></a></td>
-            <td>${yildizGoruntu(g.Puan)}</td>
-            <td class="soluk">${esc((g.IncelemeMetni || '').slice(0, 80))}</td>
-            <td style="text-align:right"><button class="ikincil kucuk" data-gunluk-sil="${g.GunlukID}">Sil</button></td>
-          </tr>`).join('') || '<tr><td colspan="6" class="soluk">Henüz izleme kaydınız yok.</td></tr>'}
-        </tbody></table>
+        <div class="arac" id="gunlukFiltreArac">
+          <input id="gunlukAra" placeholder="Film adı veya inceleme ara…" style="flex:1;min-width:200px">
+          <select id="gunlukTur"><option value="">Tüm türler</option></select>
+          <select id="gunlukPuan">
+            <option value="">Tüm puanlar</option>
+            <option value="5">★ 5.0 (Tam puan)</option>
+            <option value="4.5">★ 4.5 ve üzeri</option>
+            <option value="4">★ 4.0 ve üzeri</option>
+            <option value="3">★ 3.0 ve üzeri</option>
+            <option value="puansiz">Puansız kayıtlar</option>
+          </select>
+          <select id="gunlukSirala">
+            <option value="tarih_yeni">İzlenme tarihi (En yeni)</option>
+            <option value="tarih_eski">İzlenme tarihi (En eski)</option>
+            <option value="puan_yuksek">Verdiğim puan (Yüksek → Düşük)</option>
+            <option value="puan_dusuk">Verdiğim puan (Düşük → Yüksek)</option>
+            <option value="yil_yeni">Vizyon yılı (Yeni → Eski)</option>
+            <option value="yil_eski">Vizyon yılı (Eski → Yeni)</option>
+            <option value="ad">Film adı (A–Z)</option>
+          </select>
+          <button type="button" class="ikincil kucuk" id="gunlukSifirla" hidden>Sıfırla</button>
+        </div>
+        <div class="soluk" id="gunlukSayac" style="font-size:.85rem;margin:-.35rem 0 .85rem"></div>
+        <div class="gunluk-liste" id="gunlukListeKap"></div>
       </div>
 
       <div data-sekme-panel="izlenecek" hidden>
-        <div class="izgara">
-          ${p.izlenecekler.map((f) => `
-            <div class="film-kart">
-              <a href="#/film/${f.FilmID}">${afis(f)}</a>
-              <h3><a href="#/film/${f.FilmID}" style="color:var(--yazi)">${esc(f.Baslik)}</a></h3>
-              <div class="film-meta">
-                <span>${f.VizyonYili}</span>
-                <button class="ikincil kucuk" data-izlenecek-sil="${f.FilmID}">Çıkar</button>
-              </div>
-            </div>`).join('') || '<p class="soluk">İzlenecekler listeniz boş.</p>'}
+        <div class="arac" id="izlenecekFiltreArac">
+          <input id="izlenecekAra" placeholder="Film veya orijinal ad ara…" style="flex:1;min-width:200px">
+          <select id="izlenecekTur"><option value="">Tüm türler</option></select>
+          <select id="izlenecekSirala">
+            <option value="eklenme_yeni">Eklenme tarihi (En yeni)</option>
+            <option value="eklenme_eski">Eklenme tarihi (En eski)</option>
+            <option value="puan_yuksek">Ortalama puan (Yüksek → Düşük)</option>
+            <option value="yil_yeni">Vizyon yılı (Yeni → Eski)</option>
+            <option value="yil_eski">Vizyon yılı (Eski → Yeni)</option>
+            <option value="sure_kisa">Süre (Kısa → Uzun)</option>
+            <option value="sure_uzun">Süre (Uzun → Kısa)</option>
+            <option value="ad">Film adı (A–Z)</option>
+          </select>
+          <button type="button" class="ikincil kucuk" id="izlenecekSifirla" hidden>Sıfırla</button>
         </div>
+        <div class="soluk" id="izlenecekSayac" style="font-size:.85rem;margin:-.35rem 0 .85rem"></div>
+        <div class="izgara" id="izlenecekListeKap"></div>
       </div>
 
       <div data-sekme-panel="listeler" hidden>
@@ -1223,26 +1266,159 @@ const sayfalar = {
       </div>
 
       <div data-sekme-panel="turnuvalar" hidden>
-        <table class="liste-tablo"><thead><tr><th>Turnuva</th><th>1. Seçimim</th><th>Boyut</th><th>Süre</th><th>Tarih</th></tr></thead><tbody>
+        <table class="liste-tablo"><thead><tr><th>Turnuva</th><th>1. Seçimim</th><th>Boyut</th><th>Tarih</th></tr></thead><tbody>
           ${(p.turnuvalar || []).map((t) => `<tr>
             <td><a href="#/turnuva/${esc(t.Slug)}">${esc(t.TurnuvaBaslik)}</a></td>
             <td><a href="#/${t.KazananTipi === 'Film' ? 'film' : 'kisi'}/${t.KazananID}"><strong>🥇 ${esc(t.KazananAd)}</strong></a></td>
             <td class="soluk">${t.Boyut}'li</td>
-            <td>${t.SureSaniye != null ? `<span class="sure-rozet">⏱ ${sureFormat(t.SureSaniye)}</span>` : '–'}</td>
             <td class="soluk">${tarih(t.TamamlanmaTarihi)}</td>
-          </tr>`).join('') || '<tr><td colspan="5" class="soluk">Henüz turnuva tamamlamadınız.</td></tr>'}
+          </tr>`).join('') || '<tr><td colspan="4" class="soluk">Henüz turnuva tamamlamadınız.</td></tr>'}
         </tbody></table>
       </div>`;
 
     sekmeBagla($app, 'gunluk');
 
-    $app.querySelectorAll('[data-gunluk-sil]').forEach((b) => { b.onclick = async () => {
-      if (!confirm('Bu günlük kaydı silinsin mi?')) return;
-      try { await api(`/api/gunluk/${b.dataset.gunlukSil}`, { method: 'DELETE' }); bildir('Kayıt silindi.'); yonlendir(); } catch (e) { hataGoster(e); }
-    }; });
-    $app.querySelectorAll('[data-izlenecek-sil]').forEach((b) => { b.onclick = async () => {
-      try { await api(`/api/filmler/${b.dataset.izlenecekSil}/izlenecek`, { method: 'POST' }); bildir('İzleneceklerden çıkarıldı.'); yonlendir(); } catch (e) { hataGoster(e); }
-    }; });
+    // Tür listelerini doldur
+    const turleriTopla = (dizi) => [...new Set(
+      dizi.flatMap((x) => (x.Turler || '').split(',').map((s) => s.trim()).filter(Boolean))
+    )].sort((a, b) => a.localeCompare(b, 'tr'));
+
+    const gunlukTurSel = document.getElementById('gunlukTur');
+    turleriTopla(p.gunluk).forEach((t) => gunlukTurSel.insertAdjacentHTML('beforeend', `<option value="${esc(t)}">${esc(t)}</option>`));
+
+    const izlTurSel = document.getElementById('izlenecekTur');
+    turleriTopla(p.izlenecekler).forEach((t) => izlTurSel.insertAdjacentHTML('beforeend', `<option value="${esc(t)}">${esc(t)}</option>`));
+
+    const gunlukCiz = () => {
+      const ara = document.getElementById('gunlukAra').value.trim().toLocaleLowerCase('tr');
+      const tur = gunlukTurSel.value;
+      const puanFiltre = document.getElementById('gunlukPuan').value;
+      const sirala = document.getElementById('gunlukSirala').value;
+
+      let liste = p.gunluk.filter((g) => {
+        if (ara) {
+          const metin = `${g.Baslik || ''} ${g.OrijinalBaslik || ''} ${g.IncelemeMetni || ''} ${g.Turler || ''}`.toLocaleLowerCase('tr');
+          if (!metin.includes(ara)) return false;
+        }
+        if (tur) {
+          const tList = (g.Turler || '').split(',').map((s) => s.trim());
+          if (!tList.includes(tur)) return false;
+        }
+        if (puanFiltre === 'puansiz') {
+          if (g.Puan != null) return false;
+        } else if (puanFiltre) {
+          if (g.Puan == null || Number(g.Puan) < Number(puanFiltre)) return false;
+        }
+        return true;
+      });
+
+      liste = liste.slice().sort((a, b) => {
+        if (sirala === 'tarih_eski') return new Date(a.IzlenmeTarihi) - new Date(b.IzlenmeTarihi) || a.GunlukID - b.GunlukID;
+        if (sirala === 'puan_yuksek') return (Number(b.Puan ?? -1) - Number(a.Puan ?? -1)) || (new Date(b.IzlenmeTarihi) - new Date(a.IzlenmeTarihi));
+        if (sirala === 'puan_dusuk') return (Number(a.Puan ?? 99) - Number(b.Puan ?? 99)) || (new Date(b.IzlenmeTarihi) - new Date(a.IzlenmeTarihi));
+        if (sirala === 'yil_yeni') return (b.VizyonYili - a.VizyonYili) || a.Baslik.localeCompare(b.Baslik, 'tr');
+        if (sirala === 'yil_eski') return (a.VizyonYili - b.VizyonYili) || a.Baslik.localeCompare(b.Baslik, 'tr');
+        if (sirala === 'ad') return a.Baslik.localeCompare(b.Baslik, 'tr');
+        return new Date(b.IzlenmeTarihi) - new Date(a.IzlenmeTarihi) || b.GunlukID - a.GunlukID;
+      });
+
+      const filtreVar = Boolean(ara || tur || puanFiltre || sirala !== 'tarih_yeni');
+      document.getElementById('gunlukSifirla').hidden = !filtreVar;
+      document.getElementById('gunlukSayac').textContent = p.gunluk.length
+        ? `${p.gunluk.length} izleme kaydından ${liste.length} tanesi gösteriliyor`
+        : '';
+
+      const kap = document.getElementById('gunlukListeKap');
+      kap.innerHTML = liste.length
+        ? liste.map((g) => gunlukSatirHtml(g, true)).join('')
+        : `<p class="soluk">${p.gunluk.length ? 'Seçtiğiniz filtreye uygun izleme kaydı bulunamadı.' : 'Henüz izleme kaydınız yok.'}</p>`;
+
+      kap.querySelectorAll('[data-gunluk-sil]').forEach((b) => {
+        b.onclick = async () => {
+          if (!confirm('Bu günlük kaydı silinsin mi?')) return;
+          try { await api(`/api/gunluk/${b.dataset.gunlukSil}`, { method: 'DELETE' }); bildir('Kayıt silindi.'); yonlendir(); } catch (e) { hataGoster(e); }
+        };
+      });
+    };
+
+    const izlenecekCiz = () => {
+      const ara = document.getElementById('izlenecekAra').value.trim().toLocaleLowerCase('tr');
+      const tur = izlTurSel.value;
+      const sirala = document.getElementById('izlenecekSirala').value;
+
+      let liste = p.izlenecekler.filter((f) => {
+        if (ara) {
+          const metin = `${f.Baslik || ''} ${f.OrijinalBaslik || ''} ${f.Turler || ''}`.toLocaleLowerCase('tr');
+          if (!metin.includes(ara)) return false;
+        }
+        if (tur) {
+          const tList = (f.Turler || '').split(',').map((s) => s.trim());
+          if (!tList.includes(tur)) return false;
+        }
+        return true;
+      });
+
+      liste = liste.slice().sort((a, b) => {
+        if (sirala === 'eklenme_eski') return new Date(a.EklenmeTarihi) - new Date(b.EklenmeTarihi);
+        if (sirala === 'puan_yuksek') return (Number(b.OrtalamaPuan ?? -1) - Number(a.OrtalamaPuan ?? -1)) || a.Baslik.localeCompare(b.Baslik, 'tr');
+        if (sirala === 'yil_yeni') return (b.VizyonYili - a.VizyonYili) || a.Baslik.localeCompare(b.Baslik, 'tr');
+        if (sirala === 'yil_eski') return (a.VizyonYili - b.VizyonYili) || a.Baslik.localeCompare(b.Baslik, 'tr');
+        if (sirala === 'sure_kisa') return (Number(a.SureDakika ?? 9999) - Number(b.SureDakika ?? 9999)) || a.Baslik.localeCompare(b.Baslik, 'tr');
+        if (sirala === 'sure_uzun') return (Number(b.SureDakika ?? 0) - Number(a.SureDakika ?? 0)) || a.Baslik.localeCompare(b.Baslik, 'tr');
+        if (sirala === 'ad') return a.Baslik.localeCompare(b.Baslik, 'tr');
+        return new Date(b.EklenmeTarihi) - new Date(a.EklenmeTarihi);
+      });
+
+      const filtreVar = Boolean(ara || tur || sirala !== 'eklenme_yeni');
+      document.getElementById('izlenecekSifirla').hidden = !filtreVar;
+      document.getElementById('izlenecekSayac').textContent = p.izlenecekler.length
+        ? `${p.izlenecekler.length} filmden ${liste.length} tanesi gösteriliyor`
+        : '';
+
+      const kap = document.getElementById('izlenecekListeKap');
+      kap.innerHTML = liste.length
+        ? liste.map((f) => `
+          <div class="film-kart">
+            <a href="#/film/${f.FilmID}">${afis(f, f.OrtalamaPuan != null ? `<span class="afis-puan-rozet">${yildiz(f.OrtalamaPuan)}</span>` : '')}</a>
+            <h3 title="${esc(f.Baslik)}"><a href="#/film/${f.FilmID}" style="color:var(--yazi)">${esc(f.Baslik)}</a></h3>
+            <div class="film-meta">
+              <span>${f.VizyonYili}${f.SureDakika ? ` · ${f.SureDakika} dk` : ''}</span>
+              <button type="button" class="ikincil kucuk" data-izlenecek-sil="${f.FilmID}">Çıkar</button>
+            </div>
+            ${f.Turler ? `<div class="film-turler">${esc(f.Turler)}</div>` : ''}
+          </div>`).join('')
+        : `<p class="soluk" style="grid-column:1/-1">${p.izlenecekler.length ? 'Seçtiğiniz filtreye uygun film bulunamadı.' : 'İzlenecekler listeniz boş.'}</p>`;
+
+      kap.querySelectorAll('[data-izlenecek-sil]').forEach((b) => {
+        b.onclick = async () => {
+          try { await api(`/api/filmler/${b.dataset.izlenecekSil}/izlenecek`, { method: 'POST' }); bildir('İzleneceklerden çıkarıldı.'); yonlendir(); } catch (e) { hataGoster(e); }
+        };
+      });
+    };
+
+    ['gunlukAra', 'gunlukTur', 'gunlukPuan', 'gunlukSirala'].forEach((id) => {
+      document.getElementById(id).addEventListener(id === 'gunlukAra' ? 'input' : 'change', gunlukCiz);
+    });
+    document.getElementById('gunlukSifirla').onclick = () => {
+      document.getElementById('gunlukAra').value = '';
+      gunlukTurSel.value = '';
+      document.getElementById('gunlukPuan').value = '';
+      document.getElementById('gunlukSirala').value = 'tarih_yeni';
+      gunlukCiz();
+    };
+
+    ['izlenecekAra', 'izlenecekTur', 'izlenecekSirala'].forEach((id) => {
+      document.getElementById(id).addEventListener(id === 'izlenecekAra' ? 'input' : 'change', izlenecekCiz);
+    });
+    document.getElementById('izlenecekSifirla').onclick = () => {
+      document.getElementById('izlenecekAra').value = '';
+      izlTurSel.value = '';
+      document.getElementById('izlenecekSirala').value = 'eklenme_yeni';
+      izlenecekCiz();
+    };
+
+    gunlukCiz();
+    izlenecekCiz();
   },
 
   async admin() {
@@ -1377,8 +1553,16 @@ const sayfalar = {
     $app.innerHTML = `
       <h1>Giriş yap</h1>
       <form class="form kart" id="girisForm" style="padding:1.4rem">
-        <label>Kullanıcı adı <input name="kullaniciAdi" required autocomplete="username"></label>
-        <label>Şifre <input name="sifre" type="password" required autocomplete="current-password"></label>
+        <label>Kullanıcı adı veya E-posta
+          <input name="kimlik" required placeholder="kullanici_adi veya ad@ornek.com" autocomplete="username">
+        </label>
+        <label>
+          <span class="satir" style="justify-content:space-between">
+            <span>Şifre</span>
+            <a href="#/sifremi-unuttum" style="font-size:.83rem">Şifremi unuttum</a>
+          </span>
+          <input name="sifre" type="password" required autocomplete="current-password">
+        </label>
         <div><button>Giriş</button></div>
         <p class="soluk" style="margin:0">Hesabınız yok mu? <a href="#/kayit">Kayıt olun</a>.</p>
       </form>`;
@@ -1393,17 +1577,89 @@ const sayfalar = {
     $app.innerHTML = `
       <h1>Kayıt ol</h1>
       <form class="form kart" id="kayitForm" style="padding:1.4rem">
-        <label>Kullanıcı adı <input name="kullaniciAdi" required maxlength="50"></label>
-        <label>E-posta <input name="eposta" type="email" maxlength="100"></label>
-        <label>Telefon <input name="telefon" maxlength="15" placeholder="05xx…"></label>
+        <label>Kullanıcı adı <input name="kullaniciAdi" required maxlength="50" placeholder="Örn: sinemasever"></label>
+        <label>E-posta <input name="eposta" type="email" required maxlength="100" placeholder="ad@ornek.com" autocomplete="email"></label>
         <label>Şifre <input name="sifre" type="password" required minlength="4" autocomplete="new-password"></label>
-        <p class="soluk" style="margin:0">E-posta veya telefondan en az birini girin.</p>
         <div><button>Kayıt ol</button></div>
+        <p class="soluk" style="margin:0">Zaten hesabınız var mı? <a href="#/giris">Giriş yapın</a>.</p>
       </form>`;
+
     document.getElementById('kayitForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       try { ben = await api('/api/kayit', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
         oturumCiz(); bildir('Hesabınız oluşturuldu.'); location.hash = '#/filmler'; } catch (err) { hataGoster(err); }
+    });
+  },
+
+  async 'sifremi-unuttum'() {
+    let secilenKimlik = '';
+    $app.innerHTML = `
+      <h1>Şifremi unuttum</h1>
+      <p class="soluk" style="margin-top:-.2rem">Hesabınıza bağlı kullanıcı adı veya e-posta adresinizi girerek şifrenizi yenileyebilirsiniz.</p>
+
+      <form class="form kart" id="kodIsteForm" style="padding:1.4rem">
+        <label>Kullanıcı adı veya E-posta
+          <input name="kimlik" id="sifirlaKimlik" required placeholder="kullanici_adi veya ad@ornek.com">
+        </label>
+        <div class="satir">
+          <button>Doğrulama kodu gönder</button>
+          <a href="#/giris"><button type="button" class="ikincil">Giriş ekranına dön</button></a>
+        </div>
+      </form>
+
+      <div id="sifirlaAdim2" hidden style="margin-top:1.1rem;max-width:560px">
+        <div class="kart" id="sifirlaBilgi" style="margin-bottom:1rem;border-color:var(--vurgu)"></div>
+        <form class="form kart" id="kodOnaylaForm" style="padding:1.4rem">
+          <label>6 Haneli Doğrulama Kodu
+            <input name="kod" id="sifirlaKodInput" required pattern="\\d{6}" maxlength="6" placeholder="123456" inputmode="numeric" style="letter-spacing:.25em;font-weight:700;font-size:1.1rem">
+          </label>
+          <label>Yeni Şifre
+            <input name="yeniSifre" type="password" required minlength="4" autocomplete="new-password">
+          </label>
+          <label>Yeni Şifre (Tekrar)
+            <input name="yeniSifreTekrar" type="password" required minlength="4" autocomplete="new-password">
+          </label>
+          <div><button>Şifremi güncelle</button></div>
+        </form>
+      </div>`;
+
+    document.getElementById('kodIsteForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      secilenKimlik = document.getElementById('sifirlaKimlik').value.trim();
+      try {
+        const r = await api('/api/sifre-sifirla/iste', { method: 'POST', body: { kimlik: secilenKimlik } });
+        const bilgiEl = document.getElementById('sifirlaBilgi');
+        bilgiEl.innerHTML = r.epostaGonderildi
+          ? `<strong>📧 E-posta gönderildi!</strong><p class="soluk" style="margin:.35rem 0 0">${esc(r.mesaj)} (15 dakika geçerli)</p>`
+          : `<strong>🔑 Doğrulama Kodu Üretildi (${esc(r.hedef)})</strong>
+             <p class="soluk" style="margin:.35rem 0 .6rem;font-size:.88rem">${esc(r.mesaj)}</p>
+             <div class="satir" style="justify-content:space-between;background:var(--zemin2);padding:.6rem .9rem;border-radius:9px;border:1px solid var(--cizgi-guclu)">
+               <span style="font-size:1.3rem;font-weight:800;letter-spacing:.22em;color:var(--vurgu-acik)">${esc(r.gelistirmeKodu)}</span>
+               <button type="button" class="ikincil kucuk" id="koduDoldurBtn">Kodu otomatik doldur</button>
+             </div>`;
+        document.getElementById('sifirlaAdim2').hidden = false;
+        document.getElementById('koduDoldurBtn')?.addEventListener('click', () => {
+          document.getElementById('sifirlaKodInput').value = r.gelistirmeKodu || '';
+        });
+        bildir('Doğrulama kodu hazır.');
+      } catch (err) { hataGoster(err); }
+    });
+
+    document.getElementById('kodOnaylaForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      if (fd.get('yeniSifre') !== fd.get('yeniSifreTekrar')) {
+        bildir('Girilen yeni şifreler birbiriyle eşleşmiyor.', true);
+        return;
+      }
+      try {
+        await api('/api/sifre-sifirla/onayla', {
+          method: 'POST',
+          body: { kimlik: secilenKimlik, kod: fd.get('kod'), yeniSifre: fd.get('yeniSifre') },
+        });
+        bildir('Şifreniz başarıyla güncellendi! Giriş yapabilirsiniz.');
+        location.hash = '#/giris';
+      } catch (err) { hataGoster(err); }
     });
   },
 };

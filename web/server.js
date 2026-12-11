@@ -3,6 +3,8 @@ const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
 const session = require('express-session');
+let nodemailer = null;
+try { nodemailer = require('nodemailer'); } catch (_) { nodemailer = null; }
 const { q, transaction, describeConfig } = require('./db');
 
 const app = express();
@@ -74,14 +76,70 @@ app.get('/api/saglik', wrap(async (req, res) => {
   res.json({ durum: 'bagli', ...bilgi });
 }));
 
-// ---------- oturum ----------
+// ---------- oturum & şifre sıfırlama ----------
+function epostaDogrula(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return { ok: false, hata: 'E-posta adresi gerekli.' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) || s.length > 100) {
+    return { ok: false, hata: 'Geçerli bir e-posta adresi girin.' };
+  }
+  return { ok: true, eposta: s };
+}
+
+function maskeleEposta(mail) {
+  if (!mail || !mail.includes('@')) return '';
+  const [ad, alan] = mail.split('@');
+  const gorunen = ad.length <= 2 ? ad[0] + '*' : ad.slice(0, 2) + '***';
+  return `${gorunen}@${alan}`;
+}
+
+async function kullaniciBulKimlikle(girdi) {
+  const ham = String(girdi || '').trim();
+  if (!ham) return null;
+  const [k] = await q(`
+    SELECT TOP 1 KullaniciID, KullaniciAdi, Eposta, Rol, SifreHash
+    FROM Kullanicilar
+    WHERE KullaniciAdi = @ham OR Eposta = @ham`,
+  { ham });
+  return k || null;
+}
+
+function smtpYapilandirildiMi() {
+  return Boolean(nodemailer && process.env.SMTP_USER && process.env.SMTP_PASS);
+}
+
+async function sifreSifirlamaEpostasiGonder(aliciEposta, kullaniciAdi, kod) {
+  const port = Number(process.env.SMTP_PORT) || 465;
+  const transporter = nodemailer.createTransport({
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port,
+    secure: port === 465,
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+  });
+  await transporter.sendMail({
+    from: process.env.SMTP_FROM || `"Cinelog" <${process.env.SMTP_USER}>`,
+    to: aliciEposta,
+    subject: 'Cinelog — Şifre Sıfırlama Doğrulama Kodunuz',
+    text: `Merhaba ${kullaniciAdi},\n\nŞifrenizi sıfırlamak için 6 haneli doğrulama kodunuz: ${kod}\nBu kod 15 dakika boyunca geçerlidir.\n\nCinelog`,
+    html: `<div style="font-family:Inter,Arial,sans-serif;max-width:480px;padding:24px;background:#161a23;color:#f1f3f8;border-radius:12px">
+      <h2 style="margin:0 0 12px;color:#fbbf24">CINELOG</h2>
+      <p>Merhaba <strong>${kullaniciAdi}</strong>,</p>
+      <p>Şifrenizi sıfırlamak için doğrulama kodunuz:</p>
+      <div style="font-size:28px;font-weight:800;letter-spacing:6px;padding:14px 18px;background:#090b0f;color:#fbbf24;border-radius:10px;text-align:center;margin:16px 0">${kod}</div>
+      <p style="color:#858fa3;font-size:13px">Bu kod 15 dakika boyunca geçerlidir. Talebi siz yapmadıysanız bu e-postayı dikkate almayın.</p>
+    </div>`,
+  });
+}
+
 app.post('/api/giris', wrap(async (req, res) => {
-  const { kullaniciAdi, sifre } = req.body || {};
-  if (!kullaniciAdi || !sifre) return res.status(400).json({ hata: 'Kullanıcı adı ve şifre gerekli.' });
-  const [k] = await q(`SELECT KullaniciID, KullaniciAdi, Eposta, TelefonNo, Rol, SifreHash
-                       FROM Kullanicilar WHERE KullaniciAdi = @ad`, { ad: kullaniciAdi.trim() });
+  const { kimlik, kullaniciAdi, sifre } = req.body || {};
+  const girdi = (kimlik ?? kullaniciAdi ?? '').trim();
+  if (!girdi || !sifre) {
+    return res.status(400).json({ hata: 'Kullanıcı adı veya e-posta ve şifre gerekli.' });
+  }
+  const k = await kullaniciBulKimlikle(girdi);
   if (!k || !sifreDogrula(sifre, k.SifreHash)) {
-    return res.status(401).json({ hata: 'Kullanıcı adı veya şifre hatalı.' });
+    return res.status(401).json({ hata: 'Kullanıcı adı / e-posta veya şifre hatalı.' });
   }
   delete k.SifreHash;
   req.session.kullanici = k;
@@ -89,20 +147,93 @@ app.post('/api/giris', wrap(async (req, res) => {
 }));
 
 app.post('/api/kayit', wrap(async (req, res) => {
-  const { kullaniciAdi, eposta, telefon, sifre } = req.body || {};
+  const { kullaniciAdi, eposta, sifre } = req.body || {};
   const ad = (kullaniciAdi || '').trim();
-  const mail = (eposta || '').trim() || null;
-  const tel = (telefon || '').trim() || null;
   if (!ad || !sifre) return res.status(400).json({ hata: 'Kullanıcı adı ve şifre gerekli.' });
+  if (ad.includes('@')) return res.status(400).json({ hata: 'Kullanıcı adı "@" işareti içeremez.' });
   if (String(sifre).length < 4) return res.status(400).json({ hata: 'Şifre en az 4 karakter olmalı.' });
-  if (!mail && !tel) return res.status(400).json({ hata: 'E-posta veya telefon numarasından en az biri gerekli.' });
-  const [k] = await q(`INSERT INTO Kullanicilar (KullaniciAdi, Eposta, TelefonNo, SifreHash)
-                       OUTPUT INSERTED.KullaniciID, INSERTED.KullaniciAdi, INSERTED.Eposta,
-                              INSERTED.TelefonNo, INSERTED.Rol
-                       VALUES (@ad, @eposta, @tel, @hash)`,
-  { ad, eposta: mail, tel, hash: sifreOzetiOlustur(sifre) });
+
+  const mailKontrol = epostaDogrula(eposta);
+  if (!mailKontrol.ok) return res.status(400).json({ hata: mailKontrol.hata });
+
+  const [k] = await q(`INSERT INTO Kullanicilar (KullaniciAdi, Eposta, SifreHash)
+                       OUTPUT INSERTED.KullaniciID, INSERTED.KullaniciAdi, INSERTED.Eposta, INSERTED.Rol
+                       VALUES (@ad, @eposta, @hash)`,
+  { ad, eposta: mailKontrol.eposta, hash: sifreOzetiOlustur(sifre) });
   req.session.kullanici = k;
   res.status(201).json(k);
+}));
+
+app.post('/api/sifre-sifirla/iste', wrap(async (req, res) => {
+  const { kimlik } = req.body || {};
+  const k = await kullaniciBulKimlikle(kimlik);
+  if (!k) {
+    return res.status(404).json({ hata: 'Bu kullanıcı adı veya e-posta ile kayıtlı hesap bulunamadı.' });
+  }
+  const kod = String(crypto.randomInt(100000, 1000000));
+  const kodHash = sha256(kod);
+
+  await transaction(async (tq) => {
+    await tq('UPDATE SifreSifirlamaKodlari SET KullanildiMi = 1 WHERE KullaniciID = @uid AND KullanildiMi = 0', { uid: k.KullaniciID });
+    await tq(`INSERT INTO SifreSifirlamaKodlari (KullaniciID, KodHash, SonGecerlilikTarihi)
+              VALUES (@uid, @hash, DATEADD(MINUTE, 15, GETDATE()))`, { uid: k.KullaniciID, hash: kodHash });
+  });
+
+  const hedef = maskeleEposta(k.Eposta);
+  if (smtpYapilandirildiMi()) {
+    await sifreSifirlamaEpostasiGonder(k.Eposta, k.KullaniciAdi, kod);
+    return res.json({
+      ok: true,
+      epostaGonderildi: true,
+      hedef,
+      mesaj: `6 haneli doğrulama kodu ${hedef} adresine e-posta ile gönderildi.`,
+    });
+  }
+
+  console.log(`[ŞİFRE SIFIRLAMA] Kullanıcı: ${k.KullaniciAdi} (${k.Eposta}) | Kod: ${kod} (15 dk geçerli)`);
+  res.json({
+    ok: true,
+    epostaGonderildi: false,
+    hedef: hedef || k.KullaniciAdi,
+    gelistirmeKodu: kod,
+    mesaj: `SMTP e-posta ayarları (.env) henüz tanımlanmadığı için doğrulama kodu geliştirme modunda üretildi.`,
+  });
+}));
+
+app.post('/api/sifre-sifirla/onayla', wrap(async (req, res) => {
+  const { kimlik, kod, yeniSifre } = req.body || {};
+  const temizKod = String(kod || '').trim();
+  if (!kimlik || !/^\d{6}$/.test(temizKod) || !yeniSifre) {
+    return res.status(400).json({ hata: 'Hesap bilgisi, 6 haneli doğrulama kodu ve yeni şifre gerekli.' });
+  }
+  if (String(yeniSifre).length < 4) {
+    return res.status(400).json({ hata: 'Yeni şifre en az 4 karakter olmalı.' });
+  }
+  const k = await kullaniciBulKimlikle(kimlik);
+  if (!k) return res.status(404).json({ hata: 'Hesap bulunamadı.' });
+
+  const [kayit] = await q(`
+    SELECT TOP 1 KodID
+    FROM SifreSifirlamaKodlari
+    WHERE KullaniciID = @uid
+      AND KodHash = @hash
+      AND KullanildiMi = 0
+      AND SonGecerlilikTarihi > GETDATE()
+    ORDER BY KodID DESC`, { uid: k.KullaniciID, hash: sha256(temizKod) });
+
+  if (!kayit) {
+    return res.status(400).json({ hata: 'Doğrulama kodu geçersiz veya süresi dolmuş.' });
+  }
+
+  await transaction(async (tq) => {
+    await tq('UPDATE Kullanicilar SET SifreHash = @hash WHERE KullaniciID = @uid', {
+      hash: sifreOzetiOlustur(yeniSifre),
+      uid: k.KullaniciID,
+    });
+    await tq('UPDATE SifreSifirlamaKodlari SET KullanildiMi = 1 WHERE KodID = @id', { id: kayit.KodID });
+  });
+
+  res.json({ ok: true });
 }));
 
 app.post('/api/cikis', (req, res) => req.session.destroy(() => res.json({ ok: true })));
@@ -263,10 +394,15 @@ app.post('/api/filmler/:id/izlenecek', girisGerekli, wrap(async (req, res) => {
 app.get('/api/profil', girisGerekli, wrap(async (req, res) => {
   const ben = benId(req);
   const [gunluk, izlenecekler, listeler, skorlar, turnuvalar] = await Promise.all([
-    q(`SELECT g.GunlukID, g.FilmID, f.Baslik, f.VizyonYili, f.AfisURL, g.IzlenmeTarihi, g.Puan, g.IncelemeMetni
+    q(`SELECT g.GunlukID, g.FilmID, f.Baslik, f.OrijinalBaslik, f.VizyonYili, f.SureDakika, f.AfisURL,
+              g.IzlenmeTarihi, g.Puan, g.IncelemeMetni,
+              (SELECT STRING_AGG(t.TurAdi, ', ') FROM FilmTurleri ft JOIN Turler t ON t.TurID = ft.TurID WHERE ft.FilmID = f.FilmID) AS Turler
        FROM IzlemeGunlugu g JOIN Filmler f ON f.FilmID = g.FilmID
        WHERE g.KullaniciID = @ben ORDER BY g.IzlenmeTarihi DESC, g.GunlukID DESC`, { ben }),
-    q(`SELECT i.FilmID, f.Baslik, f.VizyonYili, f.AfisURL, i.EklenmeTarihi FROM IzleneceklerListesi i
+    q(`SELECT i.FilmID, f.Baslik, f.OrijinalBaslik, f.VizyonYili, f.SureDakika, f.AfisURL, i.EklenmeTarihi,
+              (SELECT CAST(AVG(g2.Puan) AS DECIMAL(3,2)) FROM IzlemeGunlugu g2 WHERE g2.FilmID = f.FilmID) AS OrtalamaPuan,
+              (SELECT STRING_AGG(t.TurAdi, ', ') FROM FilmTurleri ft JOIN Turler t ON t.TurID = ft.TurID WHERE ft.FilmID = f.FilmID) AS Turler
+       FROM IzleneceklerListesi i
        JOIN Filmler f ON f.FilmID = i.FilmID WHERE i.KullaniciID = @ben ORDER BY i.EklenmeTarihi DESC`, { ben }),
     q(`SELECT l.ListeID, l.ListeAdi, l.Aciklama, l.HerkeseAcikMi,
               (SELECT COUNT(*) FROM ListeFilmleri lf WHERE lf.ListeID = l.ListeID) AS FilmSayisi
@@ -297,7 +433,9 @@ app.get('/api/kullanicilar/:id', wrap(async (req, res) => {
     q(`SELECT COUNT(*) AS IzlenenSayisi,
               CAST(AVG(Puan) AS DECIMAL(3,2)) AS OrtalamaPuan
        FROM IzlemeGunlugu WHERE KullaniciID = @id`, { id }),
-    q(`SELECT TOP 20 g.GunlukID, g.FilmID, f.Baslik, f.VizyonYili, f.AfisURL, g.IzlenmeTarihi, g.Puan, g.IncelemeMetni
+    q(`SELECT TOP 50 g.GunlukID, g.FilmID, f.Baslik, f.OrijinalBaslik, f.VizyonYili, f.SureDakika, f.AfisURL,
+              g.IzlenmeTarihi, g.Puan, g.IncelemeMetni,
+              (SELECT STRING_AGG(t.TurAdi, ', ') FROM FilmTurleri ft JOIN Turler t ON t.TurID = ft.TurID WHERE ft.FilmID = f.FilmID) AS Turler
        FROM IzlemeGunlugu g JOIN Filmler f ON f.FilmID = g.FilmID
        WHERE g.KullaniciID = @id ORDER BY g.IzlenmeTarihi DESC, g.GunlukID DESC`, { id }),
     q(`SELECT l.ListeID, l.ListeAdi, l.Aciklama, l.HerkeseAcikMi,
@@ -543,28 +681,28 @@ app.get('/api/turnuvalar', wrap(async (req, res) => {
   const rows = await q(`
     SELECT t.TurnuvaID, t.Slug, t.Baslik, t.Aciklama, t.Kategori, t.FiltreTurAdi, t.RolFiltre, t.VarsayilanBoyut,
            CASE
-             WHEN t.Kategori = 'Film' AND t.FiltreTurAdi IS NULL THEN (SELECT COUNT(*) FROM Filmler)
-             WHEN t.Kategori = 'Film' THEN (SELECT COUNT(DISTINCT ft.FilmID) FROM FilmTurleri ft JOIN Turler tr ON tr.TurID = ft.TurID WHERE tr.TurAdi = t.FiltreTurAdi)
-             ELSE (SELECT COUNT(DISTINCT fk.KisiID) FROM FilmKadrosu fk WHERE fk.RolTipi = t.RolFiltre)
+             WHEN t.Kategori = 'Film' AND t.FiltreTurAdi IS NULL THEN (SELECT COUNT(*) FROM Filmler f WHERE f.OneCikanMi = 1)
+             WHEN t.Kategori = 'Film' THEN (SELECT COUNT(DISTINCT f.FilmID) FROM Filmler f JOIN FilmTurleri ft ON ft.FilmID = f.FilmID JOIN Turler tr ON tr.TurID = ft.TurID WHERE f.OneCikanMi = 1 AND tr.TurAdi = t.FiltreTurAdi)
+             ELSE (SELECT COUNT(DISTINCT k.KisiID) FROM Kisiler k WHERE k.OneCikanMi = 1 AND EXISTS (SELECT 1 FROM FilmKadrosu fk WHERE fk.KisiID = k.KisiID AND fk.RolTipi = t.RolFiltre))
            END AS AdaySayisi,
            (SELECT COUNT(*) FROM TurnuvaSonuclari ts WHERE ts.TurnuvaID = t.TurnuvaID) AS OynanmaSayisi,
            CASE
              WHEN t.Kategori = 'Film' AND t.FiltreTurAdi IS NULL THEN (
-               SELECT STRING_AGG(AfisURL, '|') FROM (SELECT TOP 4 AfisURL FROM Filmler WHERE AfisURL IS NOT NULL ORDER BY FilmID) x
+               SELECT STRING_AGG(AfisURL, '|') FROM (SELECT TOP 4 AfisURL FROM Filmler WHERE OneCikanMi = 1 AND AfisURL IS NOT NULL ORDER BY FilmID) x
              )
              WHEN t.Kategori = 'Film' THEN (
                SELECT STRING_AGG(AfisURL, '|') FROM (
                  SELECT TOP 4 f.AfisURL FROM Filmler f
                  JOIN FilmTurleri ft ON ft.FilmID = f.FilmID
                  JOIN Turler tr ON tr.TurID = ft.TurID
-                 WHERE tr.TurAdi = t.FiltreTurAdi AND f.AfisURL IS NOT NULL
+                 WHERE f.OneCikanMi = 1 AND tr.TurAdi = t.FiltreTurAdi AND f.AfisURL IS NOT NULL
                  ORDER BY f.FilmID
                ) x
              )
              ELSE (
                SELECT STRING_AGG(FotoURL, '|') FROM (
                  SELECT TOP 4 k.FotoURL FROM Kisiler k
-                 WHERE k.FotoURL IS NOT NULL
+                 WHERE k.OneCikanMi = 1 AND k.FotoURL IS NOT NULL
                    AND EXISTS (SELECT 1 FROM FilmKadrosu fk WHERE fk.KisiID = k.KisiID AND fk.RolTipi = t.RolFiltre)
                  ORDER BY k.KisiID
                ) x
@@ -593,11 +731,12 @@ app.get('/api/turnuvalar/:slug', wrap(async (req, res) => {
              (SELECT CAST(AVG(g.Puan) AS DECIMAL(3,2)) FROM IzlemeGunlugu g WHERE g.FilmID = f.FilmID) AS puan,
              (SELECT STRING_AGG(tr.TurAdi, ', ') FROM FilmTurleri ft2 JOIN Turler tr ON tr.TurID = ft2.TurID WHERE ft2.FilmID = f.FilmID) AS ekBilgi
       FROM Filmler f
-      WHERE @tur IS NULL OR EXISTS (
-        SELECT 1 FROM FilmTurleri ft JOIN Turler tr ON tr.TurID = ft.TurID
-        WHERE ft.FilmID = f.FilmID AND tr.TurAdi = @tur
-      )
-      ORDER BY NEWID()`, { tur: t.FiltreTurAdi || null });
+      WHERE f.OneCikanMi = 1
+        AND (@tur IS NULL OR EXISTS (
+          SELECT 1 FROM FilmTurleri ft JOIN Turler tr ON tr.TurID = ft.TurID
+          WHERE ft.FilmID = f.FilmID AND tr.TurAdi = @tur
+        ))
+      ORDER BY CASE WHEN f.AfisURL IS NOT NULL THEN 0 ELSE 1 END, NEWID()`, { tur: t.FiltreTurAdi || null });
   } else {
     adaylar = await q(`
       SELECT k.KisiID AS id, 'Kisi' AS tip, k.AdSoyad AS ad, k.Ulke AS altAd,
@@ -610,7 +749,8 @@ app.get('/api/turnuvalar/:slug', wrap(async (req, res) => {
                 ORDER BY f.Baslik
               ) fx) AS ekBilgi
       FROM Kisiler k
-      WHERE EXISTS (SELECT 1 FROM FilmKadrosu fk WHERE fk.KisiID = k.KisiID AND fk.RolTipi = @rol)
+      WHERE k.OneCikanMi = 1
+        AND EXISTS (SELECT 1 FROM FilmKadrosu fk WHERE fk.KisiID = k.KisiID AND fk.RolTipi = @rol)
       ORDER BY CASE WHEN k.FotoURL IS NOT NULL THEN 0 ELSE 1 END, NEWID()`, { rol: t.RolFiltre || 'Oyuncu' });
   }
 
@@ -645,8 +785,6 @@ app.post('/api/turnuvalar/:slug/sonuc', wrap(async (req, res) => {
   if (!t) return res.status(404).json({ hata: 'Turnuva bulunamadı.' });
   const kazananId = intParam(req.body?.kazananId);
   const boyut = intParam(req.body?.boyut);
-  const rawSure = Number(req.body?.sureSaniye);
-  const sureSaniye = Number.isFinite(rawSure) && rawSure >= 0 && rawSure <= 36000 ? Math.round(rawSure) : null;
   if (!kazananId || ![8, 16, 32].includes(boyut)) {
     return res.status(400).json({ hata: 'Geçersiz kazanan veya turnuva boyutu.' });
   }
@@ -657,8 +795,8 @@ app.post('/api/turnuvalar/:slug/sonuc', wrap(async (req, res) => {
 
   await q(
     `INSERT INTO TurnuvaSonuclari (TurnuvaID, KullaniciID, KazananTipi, KazananID, Boyut, SureSaniye)
-     VALUES (@tid, @ben, @tip, @kid, @boyut, @sure)`,
-    { tid: t.TurnuvaID, ben: benId(req), tip: t.Kategori, kid: kazananId, boyut, sure: sureSaniye }
+     VALUES (@tid, @ben, @tip, @kid, @boyut, NULL)`,
+    { tid: t.TurnuvaID, ben: benId(req), tip: t.Kategori, kid: kazananId, boyut }
   );
   const gecmis = await turnuvaKazananListesi(t.TurnuvaID, t.Kategori);
   res.status(201).json({ ok: true, kaydedildi: !!benId(req), ...gecmis });
