@@ -1,6 +1,7 @@
 // Cinelog – tek sayfalık arayüz (framework yok, saf JavaScript)
 const $app = document.getElementById('app');
 let ben = null;
+let aktifTemizle = null;
 
 // ---------- yardımcılar ----------
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,6 +11,29 @@ const bugun = () => new Date().toISOString().slice(0, 10);
 const yildiz = (p) => (p == null ? '–' : `★ ${Number(p).toFixed(1)}`);
 const bas = (s) => esc((s || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase());
 const turEtiket = { GenelQuiz: 'Genel quiz', EnIyiFilm: 'En iyi film', Oyuncu5Yapim: 'Oyuncunun 5 yapımı' };
+
+function sureFormat(sn) {
+  if (sn == null || !Number.isFinite(Number(sn))) return '–';
+  const s = Math.max(0, Math.round(Number(sn)));
+  if (s < 60) return `${s} sn`;
+  const dk = Math.floor(s / 60);
+  const kal = s % 60;
+  return `${dk} dk ${String(kal).padStart(2, '0')} sn`;
+}
+
+function saatFormat(sn) {
+  const s = Math.max(0, Math.round(Number(sn) || 0));
+  const dk = Math.floor(s / 60);
+  const kal = s % 60;
+  return `${String(dk).padStart(2, '0')}:${String(kal).padStart(2, '0')}`;
+}
+
+function kisiAvatar(k, sinif = '') {
+  const ad = k?.AdSoyad || k?.ad || '?';
+  const url = k?.FotoURL || k?.gorsel;
+  if (!url) return `<span class="avatar ${sinif}">${bas(ad)}</span>`;
+  return `<span class="avatar ${sinif}"><img src="${esc(url)}" alt="${esc(ad)}" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span hidden>${bas(ad)}</span></span>`;
+}
 
 const YILDIZ_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>`;
 
@@ -23,7 +47,7 @@ function yildizGoruntu(puan) {
   return `<span class="yildiz-mini" title="${p.toFixed(1)} / 5.0">${yildizlar}</span>`;
 }
 
-function yildizSeciciHtml(name = 'puan', baslangic = null) {
+function yildizSeciciHtml(name = 'puan', baslangic = null, ekstraSinif = '') {
   const deger = baslangic != null && baslangic !== '' ? Number(baslangic).toFixed(1) : '';
   const kutular = [1, 2, 3, 4, 5].map((i) => `
     <span class="yildiz-kutu">
@@ -33,7 +57,7 @@ function yildizSeciciHtml(name = 'puan', baslangic = null) {
       <span class="yildiz-yarim sag" data-deger="${i.toFixed(1)}" title="${i.toFixed(1)} yıldız"></span>
     </span>`).join('');
   return `
-    <div class="yildiz-secici ${deger ? 'secili' : ''}" data-yildiz-secici>
+    <div class="yildiz-secici ${ekstraSinif} ${deger ? 'secili' : ''}" data-yildiz-secici>
       <input type="hidden" name="${esc(name)}" value="${esc(deger)}">
       <div class="yildiz-grup">${kutular}</div>
       <span class="yildiz-metin ${deger ? '' : 'bos'}" data-yildiz-metin>${deger ? `${deger} / 5.0` : 'Puansız'}</span>
@@ -178,7 +202,7 @@ const sayfalar = {
       <section class="vitrin">
         <div>
           <h1>Sinema Günlüğün</h1>
-          <p>İzlediğin filmleri puanla, incelemelerini paylaş, kendi listelerini kur ve bilgi testlerinde yarış.</p>
+          <p>İzlediğin filmleri puanla, incelemelerini paylaş, kendi listelerini kur, bilgi testleri ve turnuva oyunlarında yarış.</p>
         </div>
         <div class="vitrin-istat">
           <div><strong>${filmler.length}</strong><span>Film</span></div>
@@ -282,7 +306,7 @@ const sayfalar = {
         ${f.kadro.map((k) => `
           <div class="kadro-kart">
             <a href="#/kisi/${k.KisiID}" class="kadro-sol">
-              <span class="avatar">${bas(k.AdSoyad)}</span>
+              ${kisiAvatar(k, 'kadro-avatar')}
               <div style="min-width:0">
                 <span class="kadro-ad">${esc(k.AdSoyad)}</span>
                 <span class="kadro-rol">${k.RolTipi === 'Yonetmen' ? 'Yönetmen' : esc(k.KarakterAdi || 'Oyuncu')}</span>
@@ -309,16 +333,16 @@ const sayfalar = {
 
       <h2>Günlüğe ekle ve puanla</h2>
       ${ben ? `
-      <form class="form kart" id="gunlukForm" style="max-width:720px;padding:1.25rem">
-        <div class="satir" style="justify-content:space-between">
+      <form class="form kart gunluk-genis" id="gunlukForm">
+        <div class="gunluk-ust">
           <div>
-            <div class="soluk" style="font-size:.85rem;margin-bottom:.35rem">Puanınız (yarım yıldız için yıldızın sol yarısına tıklayın)</div>
-            ${yildizSeciciHtml('puan')}
+            <div class="soluk" style="font-size:.88rem;margin-bottom:.45rem">Puanınız (yarım yıldız için yıldızın sol yarısına tıklayın)</div>
+            ${yildizSeciciHtml('puan', null, 'buyuk')}
           </div>
           <label>İzlenme tarihi <input type="date" name="izlenmeTarihi" value="${bugun()}" max="${bugun()}"></label>
         </div>
-        <label>İnceleme <textarea name="inceleme" placeholder="Film hakkında düşünceleriniz (isteğe bağlı)"></textarea></label>
-        <div><button>Günlüğe kaydet</button></div>
+        <label>İnceleme <textarea name="inceleme" placeholder="Film hakkında düşünceleriniz (isteğe bağlı)" style="min-height:110px"></textarea></label>
+        <div class="satir" style="justify-content:flex-end"><button>Günlüğe kaydet</button></div>
       </form>` : '<div class="kart"><p class="soluk" style="margin:0"><a href="#/giris">Giriş yapın</a>, filmi 5 yıldız üzerinden puanlayın ve inceleme yazın.</p></div>'}
 
       <h2>İncelemeler (${f.incelemeler.length})</h2>
@@ -432,7 +456,7 @@ const sayfalar = {
     const k = await api(`/api/kisiler/${id}`);
     $app.innerHTML = `
       <div class="satir" style="gap:1rem;margin-bottom:.6rem">
-        <span class="avatar buyuk">${bas(k.AdSoyad)}</span>
+        ${kisiAvatar(k, 'buyuk')}
         <div>
           <h1>${esc(k.AdSoyad)}</h1>
           <p class="soluk" style="margin:0">${[k.Ulke, k.DogumTarihi ? `Doğum: ${tarih(k.DogumTarihi)}` : ''].filter(Boolean).join(' · ') || 'Sanatçı'}</p>
@@ -577,40 +601,446 @@ const sayfalar = {
     });
   },
 
-  async testler() {
-    const testler = await api('/api/testler');
+  async testler(_, params) {
+    const sekme = params.get('sekme') || 'tumu';
+    const [turnuvalar, testler, rekorlar] = await Promise.all([
+      api('/api/turnuvalar'),
+      api('/api/testler'),
+      api('/api/rekorlar'),
+    ]);
+    const madalya = (idx) => ['🥇', '🥈', '🥉'][idx] || `${idx + 1}.`;
+
+    const turnuvaKartHtml = (tr) => {
+      const gorseller = (tr.OnizlemeGorseller || '').split('|').filter(Boolean);
+      const hucreler = [0, 1, 2, 3].map((idx) => gorseller[idx]
+        ? `<div class="turnuva-kolaj-hucre"><img src="${esc(gorseller[idx])}" alt="" loading="lazy"></div>`
+        : `<div class="turnuva-kolaj-hucre">★</div>`).join('');
+      const lider = tr.EnCokKazanan;
+      const liderYuzde = lider
+        ? Number(lider.Yuzde ?? ((lider.Galibiyet * 100) / Math.max(1, tr.OynanmaSayisi || lider.Galibiyet))).toFixed(1)
+        : null;
+      return `
+        <a class="kart" href="#/turnuva/${esc(tr.Slug)}">
+          <div class="turnuva-kolaj">${hucreler}</div>
+          <div class="satir" style="justify-content:space-between;gap:.4rem">
+            <span class="etiket">${tr.Kategori === 'Film' ? '🎬 Film Oyunu' : '🎭 Kişi Oyunu'}</span>
+            <span class="soluk" style="font-size:.8rem">${tr.AdaySayisi} aday</span>
+          </div>
+          <h3 style="margin-top:.45rem">${esc(tr.Baslik)}</h3>
+          <p class="soluk" style="font-size:.86rem;margin:.2rem 0 .5rem">${esc(tr.Aciklama || '')}</p>
+          <div class="satir" style="justify-content:space-between;font-size:.82rem">
+            <span class="puan">${lider ? `🥇 1. ${esc(lider.Ad)} · %${liderYuzde} (${lider.Galibiyet} kişi)` : 'Henüz 1. seçilen yok'}</span>
+            <span class="soluk">${tr.OynanmaSayisi} katılım</span>
+          </div>
+        </a>`;
+    };
+
+    const testKartHtml = (t) => `
+      <a class="kart" href="#/test/${t.TestID}">
+        <span class="etiket">${turEtiket[t.TestTuru] || esc(t.TestTuru)}</span>
+        <h3 style="margin-top:.35rem">${esc(t.Baslik)}</h3>
+        <div class="soluk" style="font-size:.86rem">${t.SoruSayisi} soru · ${t.CozulmeSayisi} çözüm · Hazırlayan: ${esc(t.Olusturan)}</div>
+        ${t.EnYuksekPuan != null
+          ? `<div class="puan" style="margin-top:.55rem">🏆 Rekor: ${t.EnYuksekPuan} puan · ${sureFormat(t.EnHizliSure)}${t.Rekortmen ? ` (${esc(t.Rekortmen)})` : ''}</div>`
+          : '<div class="soluk" style="margin-top:.55rem;font-size:.84rem">Henüz rekor yok — ilk rekoru sen kır!</div>'}
+      </a>`;
+
     $app.innerHTML = `
       <div class="satir" style="justify-content:space-between;margin-bottom:1.1rem">
-        <div><h1 style="margin:0">Sinema testleri</h1><p class="soluk" style="margin:.2rem 0 0">Bilgini sına, skor tablosunda zirveye çık</p></div>
+        <div>
+          <h1 style="margin:0">Testler ve Oyunlar</h1>
+          <p class="soluk" style="margin:.2rem 0 0">İkili eleme turnuvalarında favorini seç, bilgi testlerinde en yüksek skoru en kısa sürede yap!</p>
+        </div>
         <a href="#/test-oner"><button>+ Test öner</button></a>
       </div>
-      <div class="izgara-genis">
-        ${testler.map((t) => `
-          <a class="kart" href="#/test/${t.TestID}">
-            <span class="etiket">${turEtiket[t.TestTuru] || esc(t.TestTuru)}</span>
-            <h3 style="margin-top:.35rem">${esc(t.Baslik)}</h3>
-            <div class="soluk" style="font-size:.86rem">${t.SoruSayisi} soru · Hazırlayan: ${esc(t.Olusturan)}</div>
-            ${t.EnYuksekPuan != null ? `<div class="puan" style="margin-top:.55rem">Rekor: ${t.EnYuksekPuan} puan</div>` : ''}
-          </a>`).join('') || '<p class="soluk">Yayında test yok.</p>'}
+
+      <div class="sekmeler">
+        <button class="sekme-btn" data-sekme-btn="tumu">Tümü</button>
+        <button class="sekme-btn" data-sekme-btn="turnuvalar">Turnuva Oyunları (${turnuvalar.length})</button>
+        <button class="sekme-btn" data-sekme-btn="quizler">Bilgi Testleri (${testler.length})</button>
+        <button class="sekme-btn" data-sekme-btn="rekorlar">En İyi & En Hızlı Rekorlar</button>
+      </div>
+
+      <div data-sekme-panel="tumu">
+        <h2 style="margin-top:.5rem">🎯 İkili Eleme Oyunları</h2>
+        <p class="soluk" style="margin:-.2rem 0 1rem;font-size:.9rem">Her turda karşına çıkan iki seçenekten birini seçerek turnuva ağacında 1.yi belirle; hangi seçeneğin kaç kişi tarafından ve yüzde kaç oranında 1. seçildiğini gör.</p>
+        <div class="izgara-genis">${turnuvalar.map(turnuvaKartHtml).join('')}</div>
+
+        <h2>⚡ Bilgi Testleri</h2>
+        <div class="izgara-genis">${testler.map(testKartHtml).join('') || '<p class="soluk">Yayında test yok.</p>'}</div>
+
+        <h2>⏱ Test Rekorları (En Yüksek Puan & En Kısa Süre)</h2>
+        <table class="liste-tablo"><thead><tr><th>Test</th><th>Rekortmen</th><th>Puan</th><th>En Kısa Süre</th><th>Tarih</th></tr></thead><tbody>
+          ${rekorlar.testRekorlari.map((r) => `<tr>
+            <td><a href="#/test/${r.TestID}"><strong>${esc(r.Baslik)}</strong></a></td>
+            <td>${r.KullaniciID ? `<a href="#/kullanici/${r.KullaniciID}">${esc(r.KullaniciAdi)}</a>` : '<span class="soluk">–</span>'}</td>
+            <td class="puan">${r.Puan != null ? r.Puan : '–'}</td>
+            <td>${r.SureSaniye != null ? `<span class="sure-rozet">⏱ ${sureFormat(r.SureSaniye)}</span>` : '<span class="soluk">–</span>'}</td>
+            <td class="soluk">${tarih(r.TamamlanmaTarihi)}</td>
+          </tr>`).join('') || '<tr><td colspan="5" class="soluk">Henüz rekor yok.</td></tr>'}
+        </tbody></table>
+      </div>
+
+      <div data-sekme-panel="turnuvalar" hidden>
+        <div class="izgara-genis">${turnuvalar.map(turnuvaKartHtml).join('')}</div>
+      </div>
+
+      <div data-sekme-panel="quizler" hidden>
+        <div class="izgara-genis">${testler.map(testKartHtml).join('') || '<p class="soluk">Yayında test yok.</p>'}</div>
+      </div>
+
+      <div data-sekme-panel="rekorlar" hidden>
+        <h2 style="margin-top:.5rem">Test Bazında Rekor Sahipleri</h2>
+        <table class="liste-tablo"><thead><tr><th>Test</th><th>Rekortmen</th><th>En Yüksek Puan</th><th>En Kısa Süre</th><th>Tarih</th></tr></thead><tbody>
+          ${rekorlar.testRekorlari.map((r) => `<tr>
+            <td><a href="#/test/${r.TestID}"><strong>${esc(r.Baslik)}</strong></a></td>
+            <td>${r.KullaniciID ? `<a href="#/kullanici/${r.KullaniciID}">${esc(r.KullaniciAdi)}</a>` : '<span class="soluk">–</span>'}</td>
+            <td class="puan">${r.Puan != null ? r.Puan : '–'}</td>
+            <td>${r.SureSaniye != null ? `<span class="sure-rozet">⏱ ${sureFormat(r.SureSaniye)}</span>` : '<span class="soluk">–</span>'}</td>
+            <td class="soluk">${tarih(r.TamamlanmaTarihi)}</td>
+          </tr>`).join('')}
+        </tbody></table>
+
+        <h2>Genel En İyi & En Hızlı Dereceler (İlk 15)</h2>
+        <table class="liste-tablo"><thead><tr><th>Sıra</th><th>Kullanıcı</th><th>Test</th><th>Puan</th><th>Süre</th><th>Tarih</th></tr></thead><tbody>
+          ${rekorlar.genelEnIyiler.map((r, idx) => `<tr>
+            <td>${madalya(idx)}</td>
+            <td><a href="#/kullanici/${r.KullaniciID}">${esc(r.KullaniciAdi)}</a></td>
+            <td><a href="#/test/${r.TestID}">${esc(r.TestBaslik)}</a></td>
+            <td class="puan">${r.Puan}</td>
+            <td><span class="sure-rozet">⏱ ${sureFormat(r.SureSaniye)}</span></td>
+            <td class="soluk">${tarih(r.TamamlanmaTarihi)}</td>
+          </tr>`).join('') || '<tr><td colspan="6" class="soluk">Henüz skor yok.</td></tr>'}
+        </tbody></table>
       </div>`;
+
+    sekmeBagla($app, ['tumu', 'turnuvalar', 'quizler', 'rekorlar'].includes(sekme) ? sekme : 'tumu');
+  },
+
+  async turnuva([slug], params) {
+    const istenenBoyut = params.get('boyut') || '';
+    const veri = await api(`/api/turnuvalar/${encodeURIComponent(slug)}${istenenBoyut ? `?boyut=${encodeURIComponent(istenenBoyut)}` : ''}`);
+    const tr = veri.turnuva;
+    const adaylar = veri.adaylar || [];
+    if (adaylar.length < 2) {
+      $app.innerHTML = `<h1>${esc(tr.Baslik)}</h1><p class="soluk">Bu turnuva için yeterli aday bulunamadı.</p><a href="#/testler?sekme=turnuvalar"><button class="ikincil">Geri dön</button></a>`;
+      return;
+    }
+
+    const turAdi = (kalan) => ({ 2: 'Final', 4: 'Yarı Final', 8: 'Çeyrek Final', 16: 'Son 16', 32: 'Son 32' }[kalan] || `${kalan} Kişi`);
+    const turlar = [];
+    let macSayisi = adaylar.length / 2;
+    let aktifAdaylar = adaylar.slice();
+    while (macSayisi >= 1) {
+      const maclar = [];
+      for (let i = 0; i < macSayisi; i++) {
+        maclar.push({
+          a: turlar.length === 0 ? aktifAdaylar[i * 2] : null,
+          b: turlar.length === 0 ? aktifAdaylar[i * 2 + 1] : null,
+          kazanan: null,
+        });
+      }
+      turlar.push({ ad: turAdi(macSayisi * 2), maclar });
+      macSayisi = Math.floor(macSayisi / 2);
+    }
+
+    let turIdx = 0;
+    let macIdx = 0;
+    let tamamlananMac = 0;
+    const toplamMac = adaylar.length - 1;
+    let sampiyon = null;
+    let kilitli = false;
+    let gecenSaniye = 0;
+    const baslangicMs = Date.now();
+    let sonSonucVerisi = {
+      toplamSecim: veri.toplamSecim,
+      enCokKazananlar: veri.enCokKazananlar || [],
+      sonSonuclar: veri.sonSonuclar || [],
+    };
+
+    const guncelleSayac = () => {
+      const el = document.getElementById('turnuvaSayac');
+      if (el) el.textContent = `⏱ ${saatFormat(gecenSaniye)}`;
+    };
+    const timer = setInterval(() => {
+      if (!sampiyon) {
+        gecenSaniye = Math.floor((Date.now() - baslangicMs) / 1000);
+        guncelleSayac();
+      }
+    }, 500);
+
+    const tusDinle = (ev) => {
+      if (sampiyon || kilitli) return;
+      if (ev.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target.tagName)) return;
+      if (ev.key === '1' || ev.key === 'ArrowLeft') { ev.preventDefault(); secimYap('a'); }
+      if (ev.key === '2' || ev.key === 'ArrowRight') { ev.preventDefault(); secimYap('b'); }
+    };
+    window.addEventListener('keydown', tusDinle);
+    aktifTemizle = () => {
+      clearInterval(timer);
+      window.removeEventListener('keydown', tusDinle);
+    };
+
+    function agacHtml() {
+      return `
+        <div class="agac-sarmal">
+          <div class="agac">
+            ${turlar.map((tur, rI) => `
+              <div class="agac-sutun">
+                <div class="agac-baslik">${esc(tur.ad)}</div>
+                <div class="agac-maclar">
+                  ${tur.maclar.map((m, mI) => {
+                    const aktif = !sampiyon && rI === turIdx && mI === macIdx;
+                    const takimHtml = (aday) => {
+                      if (!aday) return '<div class="agac-takim bos"><span>Bekleniyor…</span></div>';
+                      const kaz = m.kazanan && m.kazanan.id === aday.id;
+                      const elendi = m.kazanan && m.kazanan.id !== aday.id;
+                      return `<div class="agac-takim ${kaz ? 'kazandi' : elendi ? 'elendi' : ''}">
+                        ${aday.gorsel ? `<img src="${esc(aday.gorsel)}" alt="">` : ''}
+                        <span title="${esc(aday.ad)}">${esc(aday.ad)}</span>
+                      </div>`;
+                    };
+                    return `<div class="agac-mac ${aktif ? 'aktif' : ''}">${takimHtml(m.a)}${takimHtml(m.b)}</div>`;
+                  }).join('')}
+                </div>
+              </div>`).join('')}
+            <div class="agac-sutun">
+              <div class="agac-baslik">🥇 1. Seçim</div>
+              <div class="agac-maclar">
+                <div class="agac-mac ${sampiyon ? 'aktif' : ''}">
+                  ${sampiyon
+                    ? `<div class="agac-takim kazandi">${sampiyon.gorsel ? `<img src="${esc(sampiyon.gorsel)}" alt="">` : ''}<span>${esc(sampiyon.ad)}</span></div>`
+                    : '<div class="agac-takim bos"><span>1. Seçilecek</span></div>'}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function kartHtml(aday, taraf, tus) {
+      const gorsel = aday.gorsel
+        ? `<img src="${esc(aday.gorsel)}" alt="${esc(aday.ad)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span hidden>${bas(aday.ad)}</span>`
+        : `<span>${bas(aday.ad)}</span>`;
+      return `
+        <button type="button" class="arena-kart" data-sec="${taraf}">
+          <div class="arena-gorsel">
+            ${gorsel}
+            <span class="arena-tus-ipucu">Tuş: ${tus}</span>
+          </div>
+          <div>
+            <div class="arena-ad">${esc(aday.ad)}</div>
+            ${aday.altAd ? `<div class="soluk" style="font-size:.86rem">${esc(aday.altAd)}</div>` : ''}
+            <div class="arena-meta" style="margin-top:.25rem">${esc(aday.meta || '')}${aday.puan != null ? ` · <span class="puan">★ ${Number(aday.puan).toFixed(1)}</span>` : ''}</div>
+            ${aday.aciklama || aday.ekBilgi ? `<div class="arena-aciklama" style="margin-top:.4rem">${esc(aday.aciklama || `Öne çıkanlar: ${aday.ekBilgi}`)}</div>` : ''}
+          </div>
+        </button>`;
+    }
+
+    function ciz() {
+      const aktifTur = turlar[turIdx];
+      const aktifMac = aktifTur?.maclar[macIdx];
+      const yuzde = Math.round((tamamlananMac / toplamMac) * 100);
+      const toplamKatilim = sonSonucVerisi.toplamSecim != null
+        ? Number(sonSonucVerisi.toplamSecim)
+        : sonSonucVerisi.enCokKazananlar.reduce((t, x) => t + Number(x.Galibiyet || 0), 0);
+
+      let birinciIstatHtml = '';
+      if (sampiyon) {
+        const kayit = sonSonucVerisi.enCokKazananlar.find((k) => Number(k.KazananID) === Number(sampiyon.id));
+        const kisiSayisi = kayit ? Number(kayit.Galibiyet) : 1;
+        const payda = Math.max(toplamKatilim, kisiSayisi, 1);
+        const oran = kayit?.Yuzde != null ? Number(kayit.Yuzde).toFixed(1) : ((kisiSayisi * 100) / payda).toFixed(1);
+        birinciIstatHtml = `
+          <div class="birinci-istat-kutu">
+            <div class="satir" style="justify-content:space-between;margin-bottom:.45rem">
+              <span><strong>${kisiSayisi} kişi</strong> tarafından 1. seçildi <span class="soluk">(toplam ${payda} katılım)</span></span>
+              <span class="puan" style="font-size:1.05rem">%${oran}</span>
+            </div>
+            <div class="oran-bar"><div class="oran-dolgu" style="width:${Math.min(100, Number(oran))}%"></div></div>
+          </div>`;
+      }
+
+      $app.innerHTML = `
+        <div class="arena-ust">
+          <div>
+            <a href="#/testler?sekme=turnuvalar" class="soluk" style="font-size:.86rem">← Testler ve Oyunlar</a>
+            <h1 style="margin:.2rem 0 0">${esc(tr.Baslik)}</h1>
+            <p class="soluk" style="margin:.15rem 0 0">${esc(tr.Aciklama || '')}</p>
+          </div>
+          <div class="satir">
+            <span class="sure-rozet" id="turnuvaSayac">⏱ ${saatFormat(gecenSaniye)}</span>
+            ${veri.uygunBoyutlar.map((b) => `
+              <a href="#/turnuva/${esc(tr.Slug)}?boyut=${b}">
+                <button type="button" class="${b === veri.boyut ? '' : 'ikincil'} kucuk">${b}'li</button>
+              </a>`).join('')}
+            <button type="button" class="ikincil kucuk" id="turnuvaYenile">Karıştır & Yeniden Başlat</button>
+          </div>
+        </div>
+
+        ${sampiyon ? `
+          <div class="sampiyon-kart">
+            <div class="arena-gorsel" style="max-height:290px">
+              ${sampiyon.gorsel ? `<img src="${esc(sampiyon.gorsel)}" alt="${esc(sampiyon.ad)}">` : `<span>${bas(sampiyon.ad)}</span>`}
+            </div>
+            <div>
+              <span class="etiket" style="border-color:var(--vurgu);color:var(--vurgu-acik)">🥇 1. SEÇİMİN</span>
+              <h2 style="margin:.55rem 0 .25rem;font-size:1.75rem">${esc(sampiyon.ad)}</h2>
+              <p class="soluk" style="margin:0">${esc(sampiyon.meta || '')}</p>
+              ${birinciIstatHtml}
+              ${sampiyon.aciklama || sampiyon.ekBilgi ? `<p style="color:var(--ikincil-yazi);margin:0 0 1rem">${esc(sampiyon.aciklama || `Filmleri: ${sampiyon.ekBilgi}`)}</p>` : ''}
+              <div class="satir">
+                <a href="${esc(sampiyon.link)}"><button type="button">Detay Sayfasına Git</button></a>
+                <button type="button" class="ikincil" id="tekrarOyna">Tekrar Oyna</button>
+                <span class="sure-rozet">⏱ Tamamlama: ${sureFormat(gecenSaniye)}</span>
+              </div>
+            </div>
+          </div>
+        ` : `
+          <div class="arena-ilerleme">
+            <div class="satir" style="justify-content:space-between">
+              <strong>${esc(aktifTur.ad)} · Maç ${macIdx + 1} / ${aktifTur.maclar.length}</strong>
+              <span class="soluk" style="font-size:.86rem">${tamamlananMac} / ${toplamMac} seçim tamamlandı (${veri.boyut}'li eleme · Klavyeden 1 veya 2 ile de seçebilirsin)</span>
+            </div>
+            <div class="arena-bar-dis"><div class="arena-bar-ic" style="width:${yuzde}%"></div></div>
+          </div>
+
+          <div class="arena-kapsayici">
+            ${kartHtml(aktifMac.a, 'a', '1 / ←')}
+            <div class="arena-vs">VS</div>
+            ${kartHtml(aktifMac.b, 'b', '2 / →')}
+          </div>
+        `}
+
+        <h2>Turnuva Ağacı</h2>
+        ${agacHtml()}
+
+        <div class="iki-sutun">
+          <div>
+            <h2>1. Seçilme Oranları ${toplamKatilim ? `<span class="soluk" style="font-size:.88rem;font-weight:500">(${toplamKatilim} katılım)</span>` : ''}</h2>
+            <table class="liste-tablo"><thead><tr><th>Sıra</th><th>Seçenek</th><th>Kaç Kişi 1. Seçti</th><th>1. Seçilme Oranı</th></tr></thead><tbody>
+              ${sonSonucVerisi.enCokKazananlar.map((k, idx) => {
+                const oran = k.Yuzde != null
+                  ? Number(k.Yuzde).toFixed(1)
+                  : ((Number(k.Galibiyet) * 100) / Math.max(1, toplamKatilim)).toFixed(1);
+                return `<tr>
+                  <td>${idx + 1}.</td>
+                  <td>
+                    <a href="#/${k.KazananTipi === 'Film' ? 'film' : 'kisi'}/${k.KazananID}" class="satir" style="gap:.5rem;flex-wrap:nowrap">
+                      ${k.Gorsel ? `<img class="mini-afis" src="${esc(k.Gorsel)}" alt="">` : ''}
+                      <strong>${esc(k.Ad)}</strong>
+                    </a>
+                  </td>
+                  <td><strong>${k.Galibiyet} kişi</strong></td>
+                  <td>
+                    <div class="oran-satir">
+                      <div class="oran-bar"><div class="oran-dolgu" style="width:${Math.min(100, Number(oran))}%"></div></div>
+                      <span class="oran-yazi">%${oran}</span>
+                    </div>
+                  </td>
+                </tr>`;
+              }).join('') || '<tr><td colspan="4" class="soluk">Henüz tamamlanan oyun yok.</td></tr>'}
+            </tbody></table>
+          </div>
+          <div>
+            <h2>Son Turnuva Seçimleri</h2>
+            <table class="liste-tablo"><thead><tr><th>Kullanıcı</th><th>1. Seçilen</th><th>Boyut</th><th>Süre</th></tr></thead><tbody>
+              ${sonSonucVerisi.sonSonuclar.map((s) => `<tr>
+                <td>${s.KullaniciID ? `<a href="#/kullanici/${s.KullaniciID}">${esc(s.KullaniciAdi)}</a>` : esc(s.KullaniciAdi)}</td>
+                <td><a href="#/${s.KazananTipi === 'Film' ? 'film' : 'kisi'}/${s.KazananID}">${esc(s.Ad)}</a></td>
+                <td class="soluk">${s.Boyut}'li</td>
+                <td>${s.SureSaniye != null ? `<span class="sure-rozet">⏱ ${sureFormat(s.SureSaniye)}</span>` : '–'}</td>
+              </tr>`).join('') || '<tr><td colspan="4" class="soluk">Henüz kayıt yok.</td></tr>'}
+            </tbody></table>
+          </div>
+        </div>`;
+
+      document.getElementById('turnuvaYenile')?.addEventListener('click', () => yonlendir());
+      document.getElementById('tekrarOyna')?.addEventListener('click', () => yonlendir());
+      $app.querySelectorAll('[data-sec]').forEach((btn) => {
+        btn.onclick = () => secimYap(btn.dataset.sec);
+      });
+    }
+
+    async function secimYap(taraf) {
+      if (kilitli || sampiyon) return;
+      kilitli = true;
+      const aktifTur = turlar[turIdx];
+      const aktifMac = aktifTur.maclar[macIdx];
+      const kazanan = taraf === 'a' ? aktifMac.a : aktifMac.b;
+      $app.querySelector(`[data-sec="${taraf}"]`)?.classList.add('secildi');
+
+      await new Promise((r) => setTimeout(r, 170));
+      aktifMac.kazanan = kazanan;
+      tamamlananMac++;
+
+      if (turIdx + 1 < turlar.length) {
+        const sonrakiMac = turlar[turIdx + 1].maclar[Math.floor(macIdx / 2)];
+        if (macIdx % 2 === 0) sonrakiMac.a = kazanan;
+        else sonrakiMac.b = kazanan;
+      }
+
+      if (macIdx + 1 < aktifTur.maclar.length) {
+        macIdx++;
+      } else if (turIdx + 1 < turlar.length) {
+        turIdx++;
+        macIdx = 0;
+      } else {
+        sampiyon = kazanan;
+        gecenSaniye = Math.max(1, Math.floor((Date.now() - baslangicMs) / 1000));
+        clearInterval(timer);
+        try {
+          const r = await api(`/api/turnuvalar/${encodeURIComponent(tr.Slug)}/sonuc`, {
+            method: 'POST',
+            body: { kazananId: kazanan.id, boyut: veri.boyut, sureSaniye: gecenSaniye },
+          });
+          sonSonucVerisi = {
+            toplamSecim: r.toplamSecim,
+            enCokKazananlar: r.enCokKazananlar || [],
+            sonSonuclar: r.sonSonuclar || [],
+          };
+          bildir(`🥇 1. seçiminiz: ${kazanan.ad}`);
+        } catch (err) { hataGoster(err); }
+      }
+      kilitli = false;
+      ciz();
+    }
+
+    ciz();
   },
 
   async test([id]) {
     const t = await api(`/api/testler/${id}`);
     const admin = ben?.Rol === 'Admin';
     const madalya = (idx) => ['🥇', '🥈', '🥉'][idx] || `${idx + 1}.`;
+    const baslangicMs = Date.now();
+    let bitti = false;
+    const timer = t.Durum === 'Yayinda' && t.sorular.length
+      ? setInterval(() => {
+        if (bitti) return;
+        const el = document.getElementById('testSayac');
+        if (el) el.textContent = `⏱ ${saatFormat(Math.floor((Date.now() - baslangicMs) / 1000))}`;
+      }, 500)
+      : null;
+    if (timer) aktifTemizle = () => clearInterval(timer);
+
     $app.innerHTML = `
       <div class="satir" style="justify-content:space-between;margin-bottom:1rem">
         <div>
-          <span class="etiket">${turEtiket[t.TestTuru] || esc(t.TestTuru)}</span>
-          <span class="etiket durum-${t.Durum}">${t.Durum}</span>
+          <a href="#/testler?sekme=quizler" class="soluk" style="font-size:.86rem">← Testler ve Oyunlar</a>
+          <div class="satir" style="margin-top:.35rem">
+            <span class="etiket">${turEtiket[t.TestTuru] || esc(t.TestTuru)}</span>
+            <span class="etiket durum-${t.Durum}">${t.Durum}</span>
+          </div>
           <h1 style="margin-top:.4rem">${esc(t.Baslik)}</h1>
           <p class="soluk" style="margin:0">Hazırlayan: ${esc(t.Olusturan || '')} · ${t.sorular.length} soru</p>
         </div>
-        ${admin && t.Durum !== 'Yayinda' ? `<div class="satir">
-          <button data-karar="Yayinda">Yayına al</button>
-          ${t.Durum !== 'Reddedildi' ? '<button class="ikincil" data-karar="Reddedildi">Reddet</button>' : ''}
-        </div>` : ''}
+        <div class="satir">
+          ${t.Durum === 'Yayinda' && t.sorular.length ? '<span class="sure-rozet" id="testSayac">⏱ 00:00</span>' : ''}
+          ${admin && t.Durum !== 'Yayinda' ? `
+            <button data-karar="Yayinda">Yayına al</button>
+            ${t.Durum !== 'Reddedildi' ? '<button class="ikincil" data-karar="Reddedildi">Reddet</button>' : ''}` : ''}
+        </div>
       </div>
       ${t.sorular.length ? `
       <form id="testForm">
@@ -627,10 +1057,16 @@ const sayfalar = {
         ${t.Durum === 'Yayinda' ? '<button>Cevapları gönder</button>' : '<p class="soluk">Bu test henüz yayında olmadığı için çözülemez (yönetici önizlemesi).</p>'}
       </form>
       <div id="sonuc"></div>` : '<p class="soluk">Bu testte henüz soru yok.</p>'}
-      <h2>Skor tablosu</h2>
-      <table class="liste-tablo"><thead><tr><th>Sıra</th><th>Kullanıcı</th><th>En Yüksek Puan</th><th>Tarih</th></tr></thead><tbody>
-        ${t.skorlar.map((s, idx) => `<tr><td>${madalya(idx)}</td><td><a href="#/kullanici/${s.KullaniciID}">${esc(s.KullaniciAdi)}</a></td><td class="puan">${s.Puan}</td><td class="soluk">${tarih(s.TamamlanmaTarihi)}</td></tr>`).join('')
-          || '<tr><td colspan="4" class="soluk">Henüz skor yok.</td></tr>'}
+      <h2>Skor Tablosu (En Yüksek Puan & En Kısa Süre)</h2>
+      <table class="liste-tablo"><thead><tr><th>Sıra</th><th>Kullanıcı</th><th>Puan</th><th>Süre</th><th>Tarih</th></tr></thead><tbody>
+        ${t.skorlar.map((s, idx) => `<tr>
+          <td>${madalya(idx)}</td>
+          <td><a href="#/kullanici/${s.KullaniciID}">${esc(s.KullaniciAdi)}</a></td>
+          <td class="puan">${s.Puan}</td>
+          <td>${s.SureSaniye != null ? `<span class="sure-rozet">⏱ ${sureFormat(s.SureSaniye)}</span>` : '<span class="soluk">–</span>'}</td>
+          <td class="soluk">${tarih(s.TamamlanmaTarihi)}</td>
+        </tr>`).join('')
+          || '<tr><td colspan="5" class="soluk">Henüz skor yok.</td></tr>'}
       </tbody></table>`;
 
     $app.querySelectorAll('[data-karar]').forEach((b) => { b.onclick = async () => {
@@ -640,10 +1076,13 @@ const sayfalar = {
 
     document.getElementById('testForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (t.Durum !== 'Yayinda') return;
+      if (t.Durum !== 'Yayinda' || bitti) return;
+      bitti = true;
+      if (timer) clearInterval(timer);
+      const sureSaniye = Math.max(1, Math.round((Date.now() - baslangicMs) / 1000));
       const cevaplar = Object.fromEntries(new FormData(e.target));
       try {
-        const r = await api(`/api/testler/${id}/coz`, { method: 'POST', body: { cevaplar } });
+        const r = await api(`/api/testler/${id}/coz`, { method: 'POST', body: { cevaplar, sureSaniye } });
         $app.querySelectorAll('.secenek').forEach((el) => {
           const dogru = r.dogrular[el.dataset.soru];
           if (el.dataset.harf === dogru) el.classList.add('dogru');
@@ -651,10 +1090,10 @@ const sayfalar = {
         });
         e.target.querySelector('button').disabled = true;
         document.getElementById('sonuc').innerHTML = `<div class="kart" style="margin-top:1rem">
-          <div class="sonuc">Puanınız: <span class="puan">${r.puan}</span> <span class="soluk">(${r.dogruSayisi}/${r.toplam} doğru)</span></div>
-          <p class="soluk">${r.kaydedildi ? 'Skorunuz kaydedildi.' : 'Skorun kaydedilmesi için giriş yapmalısınız.'}</p>
+          <div class="sonuc">Puanınız: <span class="puan">${r.puan}</span> <span class="soluk">(${r.dogruSayisi}/${r.toplam} doğru · ⏱ ${sureFormat(r.sureSaniye ?? sureSaniye)})</span></div>
+          <p class="soluk">${r.kaydedildi ? 'Skorunuz ve süreniz kaydedildi.' : 'Skorun kaydedilmesi için giriş yapmalısınız.'}</p>
           <button class="ikincil" onclick="yonlendir()">Tekrar çöz</button></div>`;
-      } catch (err) { hataGoster(err); }
+      } catch (err) { bitti = false; hataGoster(err); }
     });
   },
 
@@ -735,6 +1174,7 @@ const sayfalar = {
         <button class="sekme-btn" data-sekme-btn="izlenecek">İzlenecekler (${p.izlenecekler.length})</button>
         <button class="sekme-btn" data-sekme-btn="listeler">Listelerim (${p.listeler.length})</button>
         <button class="sekme-btn" data-sekme-btn="skorlar">Test Skorlarım (${p.skorlar.length})</button>
+        <button class="sekme-btn" data-sekme-btn="turnuvalar">Turnuva Seçimlerim (${(p.turnuvalar || []).length})</button>
       </div>
 
       <div data-sekme-panel="gunluk">
@@ -776,9 +1216,21 @@ const sayfalar = {
       </div>
 
       <div data-sekme-panel="skorlar" hidden>
-        <table class="liste-tablo"><thead><tr><th>Test</th><th>Puan</th><th>Tarih</th></tr></thead><tbody>
-          ${p.skorlar.map((s) => `<tr><td><a href="#/test/${s.TestID}">${esc(s.Baslik)}</a></td><td class="puan">${s.Puan}</td><td class="soluk">${tarih(s.TamamlanmaTarihi)}</td></tr>`).join('')
-            || '<tr><td colspan="3" class="soluk">Henüz test çözmediniz.</td></tr>'}
+        <table class="liste-tablo"><thead><tr><th>Test</th><th>Puan</th><th>Süre</th><th>Tarih</th></tr></thead><tbody>
+          ${p.skorlar.map((s) => `<tr><td><a href="#/test/${s.TestID}">${esc(s.Baslik)}</a></td><td class="puan">${s.Puan}</td><td>${s.SureSaniye != null ? `<span class="sure-rozet">⏱ ${sureFormat(s.SureSaniye)}</span>` : '–'}</td><td class="soluk">${tarih(s.TamamlanmaTarihi)}</td></tr>`).join('')
+            || '<tr><td colspan="4" class="soluk">Henüz test çözmediniz.</td></tr>'}
+        </tbody></table>
+      </div>
+
+      <div data-sekme-panel="turnuvalar" hidden>
+        <table class="liste-tablo"><thead><tr><th>Turnuva</th><th>1. Seçimim</th><th>Boyut</th><th>Süre</th><th>Tarih</th></tr></thead><tbody>
+          ${(p.turnuvalar || []).map((t) => `<tr>
+            <td><a href="#/turnuva/${esc(t.Slug)}">${esc(t.TurnuvaBaslik)}</a></td>
+            <td><a href="#/${t.KazananTipi === 'Film' ? 'film' : 'kisi'}/${t.KazananID}"><strong>🥇 ${esc(t.KazananAd)}</strong></a></td>
+            <td class="soluk">${t.Boyut}'li</td>
+            <td>${t.SureSaniye != null ? `<span class="sure-rozet">⏱ ${sureFormat(t.SureSaniye)}</span>` : '–'}</td>
+            <td class="soluk">${tarih(t.TamamlanmaTarihi)}</td>
+          </tr>`).join('') || '<tr><td colspan="5" class="soluk">Henüz turnuva tamamlamadınız.</td></tr>'}
         </tbody></table>
       </div>`;
 
@@ -958,10 +1410,12 @@ const sayfalar = {
 
 // ---------- yönlendirme ----------
 async function yonlendir() {
+  if (aktifTemizle) { aktifTemizle(); aktifTemizle = null; }
   const [yol, sorgu] = (location.hash.slice(2) || 'filmler').split('?');
   const [ad, ...args] = yol.split('/');
   const sayfa = sayfalar[ad] || sayfalar.filmler;
-  document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('aktif', a.getAttribute('href') === `#/${ad}`));
+  const aktifNav = ['test', 'test-oner', 'turnuva'].includes(ad) ? 'testler' : ad;
+  document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('aktif', a.getAttribute('href') === `#/${aktifNav}`));
   try {
     await sayfa(args, new URLSearchParams(sorgu || ''));
   } catch (e) {

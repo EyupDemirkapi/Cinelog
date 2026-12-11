@@ -151,9 +151,9 @@ app.get('/api/filmler/:id', wrap(async (req, res) => {
   const [turler, kadro, incelemeler, izlenecek] = await Promise.all([
     q(`SELECT t.TurID, t.TurAdi FROM FilmTurleri ft JOIN Turler t ON t.TurID = ft.TurID
        WHERE ft.FilmID = @id ORDER BY t.TurAdi`, { id }),
-    q(`SELECT fk.KadroID, k.KisiID, k.AdSoyad, fk.RolTipi, fk.KarakterAdi FROM FilmKadrosu fk
+    q(`SELECT fk.KadroID, k.KisiID, k.AdSoyad, k.FotoURL, fk.RolTipi, fk.KarakterAdi FROM FilmKadrosu fk
        JOIN Kisiler k ON k.KisiID = fk.KisiID WHERE fk.FilmID = @id
-       ORDER BY CASE fk.RolTipi WHEN 'Yonetmen' THEN 0 ELSE 1 END, k.AdSoyad`, { id }),
+       ORDER BY CASE fk.RolTipi WHEN 'Yonetmen' THEN 0 ELSE 1 END, fk.KadroID`, { id }),
     q(`SELECT g.GunlukID, g.KullaniciID, u.KullaniciAdi, g.IzlenmeTarihi, g.Puan, g.IncelemeMetni,
               (SELECT COUNT(*) FROM IncelemeBegenileri b WHERE b.GunlukID = g.GunlukID) AS BegeniSayisi,
               CASE WHEN EXISTS (SELECT 1 FROM IncelemeBegenileri b
@@ -169,7 +169,7 @@ app.get('/api/filmler/:id', wrap(async (req, res) => {
 app.get('/api/kisiler/:id', wrap(async (req, res) => {
   const id = intParam(req.params.id);
   if (!id) return res.status(400).json({ hata: 'Geçersiz kişi numarası.' });
-  const [kisi] = await q(`SELECT KisiID, AdSoyad, DogumTarihi, Ulke FROM Kisiler WHERE KisiID = @id`, { id });
+  const [kisi] = await q(`SELECT KisiID, AdSoyad, DogumTarihi, Ulke, FotoURL FROM Kisiler WHERE KisiID = @id`, { id });
   if (!kisi) return res.status(404).json({ hata: 'Kişi bulunamadı.' });
   kisi.filmler = await q(`
     SELECT f.FilmID, f.Baslik, f.VizyonYili, f.AfisURL, fk.RolTipi, fk.KarakterAdi,
@@ -262,7 +262,7 @@ app.post('/api/filmler/:id/izlenecek', girisGerekli, wrap(async (req, res) => {
 // ---------- profil & kullanıcılar ----------
 app.get('/api/profil', girisGerekli, wrap(async (req, res) => {
   const ben = benId(req);
-  const [gunluk, izlenecekler, listeler, skorlar] = await Promise.all([
+  const [gunluk, izlenecekler, listeler, skorlar, turnuvalar] = await Promise.all([
     q(`SELECT g.GunlukID, g.FilmID, f.Baslik, f.VizyonYili, f.AfisURL, g.IzlenmeTarihi, g.Puan, g.IncelemeMetni
        FROM IzlemeGunlugu g JOIN Filmler f ON f.FilmID = g.FilmID
        WHERE g.KullaniciID = @ben ORDER BY g.IzlenmeTarihi DESC, g.GunlukID DESC`, { ben }),
@@ -271,10 +271,19 @@ app.get('/api/profil', girisGerekli, wrap(async (req, res) => {
     q(`SELECT l.ListeID, l.ListeAdi, l.Aciklama, l.HerkeseAcikMi,
               (SELECT COUNT(*) FROM ListeFilmleri lf WHERE lf.ListeID = l.ListeID) AS FilmSayisi
        FROM Listeler l WHERE l.KullaniciID = @ben ORDER BY l.OlusturmaTarihi DESC`, { ben }),
-    q(`SELECT s.TestID, t.Baslik, s.Puan, s.TamamlanmaTarihi FROM OyunSkorlari s
+    q(`SELECT s.TestID, t.Baslik, s.Puan, s.SureSaniye, s.TamamlanmaTarihi FROM OyunSkorlari s
        JOIN Testler t ON t.TestID = s.TestID WHERE s.KullaniciID = @ben ORDER BY s.TamamlanmaTarihi DESC`, { ben }),
+    q(`SELECT ts.SonucID, tr.Slug, tr.Baslik AS TurnuvaBaslik, ts.KazananTipi, ts.KazananID, ts.Boyut, ts.SureSaniye, ts.TamamlanmaTarihi,
+              CASE WHEN ts.KazananTipi = 'Film' THEN (SELECT f.Baslik FROM Filmler f WHERE f.FilmID = ts.KazananID)
+                   ELSE (SELECT k.AdSoyad FROM Kisiler k WHERE k.KisiID = ts.KazananID) END AS KazananAd,
+              CASE WHEN ts.KazananTipi = 'Film' THEN (SELECT f.AfisURL FROM Filmler f WHERE f.FilmID = ts.KazananID)
+                   ELSE (SELECT k.FotoURL FROM Kisiler k WHERE k.KisiID = ts.KazananID) END AS KazananGorsel
+       FROM TurnuvaSonuclari ts
+       JOIN Turnuvalar tr ON tr.TurnuvaID = ts.TurnuvaID
+       WHERE ts.KullaniciID = @ben
+       ORDER BY ts.TamamlanmaTarihi DESC`, { ben }),
   ]);
-  res.json({ kullanici: req.session.kullanici, gunluk, izlenecekler, listeler, skorlar });
+  res.json({ kullanici: req.session.kullanici, gunluk, izlenecekler, listeler, skorlar, turnuvalar });
 }));
 
 app.get('/api/kullanicilar/:id', wrap(async (req, res) => {
@@ -385,14 +394,46 @@ app.delete('/api/listeler/:id', girisGerekli, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// ---------- testler ----------
+// ---------- testler ve oyunlar ----------
 app.get('/api/testler', wrap(async (req, res) => {
   res.json(await q(`
     SELECT t.TestID, t.Baslik, t.TestTuru, u.KullaniciAdi AS Olusturan,
            (SELECT COUNT(*) FROM TestSorulari s WHERE s.TestID = t.TestID) AS SoruSayisi,
-           (SELECT MAX(Puan) FROM OyunSkorlari o WHERE o.TestID = t.TestID) AS EnYuksekPuan
+           (SELECT COUNT(*) FROM OyunSkorlari o WHERE o.TestID = t.TestID) AS CozulmeSayisi,
+           (SELECT TOP 1 o.Puan FROM OyunSkorlari o WHERE o.TestID = t.TestID
+            ORDER BY o.Puan DESC, ISNULL(o.SureSaniye, 999999) ASC, o.TamamlanmaTarihi ASC) AS EnYuksekPuan,
+           (SELECT TOP 1 o.SureSaniye FROM OyunSkorlari o WHERE o.TestID = t.TestID
+            ORDER BY o.Puan DESC, ISNULL(o.SureSaniye, 999999) ASC, o.TamamlanmaTarihi ASC) AS EnHizliSure,
+           (SELECT TOP 1 ku.KullaniciAdi FROM OyunSkorlari o JOIN Kullanicilar ku ON ku.KullaniciID = o.KullaniciID
+            WHERE o.TestID = t.TestID
+            ORDER BY o.Puan DESC, ISNULL(o.SureSaniye, 999999) ASC, o.TamamlanmaTarihi ASC) AS Rekortmen
     FROM Testler t JOIN Kullanicilar u ON u.KullaniciID = t.OlusturanKullaniciID
     WHERE t.Durum = 'Yayinda' ORDER BY t.OlusturmaTarihi DESC`));
+}));
+
+app.get('/api/rekorlar', wrap(async (req, res) => {
+  const [testRekorlari, genelEnIyiler] = await Promise.all([
+    q(`SELECT t.TestID, t.Baslik, t.TestTuru,
+              r.KullaniciID, r.KullaniciAdi, r.Puan, r.SureSaniye, r.TamamlanmaTarihi
+       FROM Testler t
+       OUTER APPLY (
+         SELECT TOP 1 o.KullaniciID, u.KullaniciAdi, o.Puan, o.SureSaniye, o.TamamlanmaTarihi
+         FROM OyunSkorlari o
+         JOIN Kullanicilar u ON u.KullaniciID = o.KullaniciID
+         WHERE o.TestID = t.TestID
+         ORDER BY o.Puan DESC, ISNULL(o.SureSaniye, 999999) ASC, o.TamamlanmaTarihi ASC
+       ) r
+       WHERE t.Durum = 'Yayinda'
+       ORDER BY r.Puan DESC, ISNULL(r.SureSaniye, 999999) ASC`),
+    q(`SELECT TOP 15 o.SkorID, o.TestID, t.Baslik AS TestBaslik, u.KullaniciID, u.KullaniciAdi,
+              o.Puan, o.SureSaniye, o.TamamlanmaTarihi
+       FROM OyunSkorlari o
+       JOIN Testler t ON t.TestID = o.TestID
+       JOIN Kullanicilar u ON u.KullaniciID = o.KullaniciID
+       WHERE t.Durum = 'Yayinda'
+       ORDER BY o.Puan DESC, ISNULL(o.SureSaniye, 999999) ASC, o.TamamlanmaTarihi ASC`),
+  ]);
+  res.json({ testRekorlari, genelEnIyiler });
 }));
 
 app.get('/api/testler/:id', wrap(async (req, res) => {
@@ -406,14 +447,12 @@ app.get('/api/testler/:id', wrap(async (req, res) => {
   // Doğru cevap istemciye gönderilmez
   test.sorular = await q(`SELECT SoruID, SoruMetni, SecenekA, SecenekB, SecenekC, SecenekD
                           FROM TestSorulari WHERE TestID = @id ORDER BY SoruID`, { id });
-  test.skorlar = await q(`SELECT TOP 10 u.KullaniciID, u.KullaniciAdi,
-                                 MAX(s.Puan) AS Puan,
-                                 MAX(s.TamamlanmaTarihi) AS TamamlanmaTarihi
+  test.skorlar = await q(`SELECT TOP 15 s.SkorID, u.KullaniciID, u.KullaniciAdi,
+                                 s.Puan, s.SureSaniye, s.TamamlanmaTarihi
                           FROM OyunSkorlari s
                           JOIN Kullanicilar u ON u.KullaniciID = s.KullaniciID
                           WHERE s.TestID = @id
-                          GROUP BY u.KullaniciID, u.KullaniciAdi
-                          ORDER BY MAX(s.Puan) DESC, MAX(s.TamamlanmaTarihi) ASC`, { id });
+                          ORDER BY s.Puan DESC, ISNULL(s.SureSaniye, 999999) ASC, s.TamamlanmaTarihi ASC`, { id });
   res.json(test);
 }));
 
@@ -421,6 +460,8 @@ app.post('/api/testler/:id/coz', wrap(async (req, res) => {
   const id = intParam(req.params.id);
   if (!id) return res.status(400).json({ hata: 'Geçersiz test numarası.' });
   const cevaplar = req.body?.cevaplar || {};
+  const rawSure = Number(req.body?.sureSaniye);
+  const sureSaniye = Number.isFinite(rawSure) && rawSure >= 0 && rawSure <= 36000 ? Math.round(rawSure) : null;
   const sorular = await q(`SELECT s.SoruID, s.DogruCevap FROM TestSorulari s JOIN Testler t ON t.TestID = s.TestID
                            WHERE s.TestID = @id AND t.Durum = 'Yayinda'`, { id });
   if (!sorular.length) return res.status(404).json({ hata: 'Test bulunamadı veya sorusu yok.' });
@@ -428,10 +469,11 @@ app.post('/api/testler/:id/coz', wrap(async (req, res) => {
   const puan = Math.round((dogruSayisi * 100) / sorular.length);
   // Misafirler testi çözebilir ama skor yalnızca giriş yapanlar için kaydedilir
   if (benId(req)) {
-    await q('INSERT INTO OyunSkorlari (KullaniciID, TestID, Puan) VALUES (@ben, @id, @puan)', { ben: benId(req), id, puan });
+    await q('INSERT INTO OyunSkorlari (KullaniciID, TestID, Puan, SureSaniye) VALUES (@ben, @id, @puan, @sure)',
+      { ben: benId(req), id, puan, sure: sureSaniye });
   }
   const dogrular = Object.fromEntries(sorular.map((s) => [s.SoruID, s.DogruCevap]));
-  res.json({ puan, dogruSayisi, toplam: sorular.length, kaydedildi: !!benId(req), dogrular });
+  res.json({ puan, dogruSayisi, toplam: sorular.length, sureSaniye, kaydedildi: !!benId(req), dogrular });
 }));
 
 // Kullanıcı test önerisi: Testler + TestSorulari tek transaction'da
@@ -464,6 +506,162 @@ app.post('/api/testler', girisGerekli, wrap(async (req, res) => {
     return t.TestID;
   });
   res.status(201).json({ TestID: testId, soruSayisi: temiz.length });
+}));
+
+// ---------- turnuva oyunları (uwufufu tarzı ikili eleme) ----------
+async function turnuvaKazananListesi(turnuvaId, kategori) {
+  const nameExpr = kategori === 'Film'
+    ? '(SELECT f.Baslik FROM Filmler f WHERE f.FilmID = ts.KazananID)'
+    : '(SELECT k.AdSoyad FROM Kisiler k WHERE k.KisiID = ts.KazananID)';
+  const imgExpr = kategori === 'Film'
+    ? '(SELECT f.AfisURL FROM Filmler f WHERE f.FilmID = ts.KazananID)'
+    : '(SELECT k.FotoURL FROM Kisiler k WHERE k.KisiID = ts.KazananID)';
+  const [[sayac]] = await Promise.all([
+    q('SELECT COUNT(*) AS ToplamSecim FROM TurnuvaSonuclari WHERE TurnuvaID = @tid', { tid: turnuvaId }),
+  ]);
+  const toplamSecim = sayac?.ToplamSecim || 0;
+  const [enCokKazananlar, sonSonuclar] = await Promise.all([
+    q(`SELECT TOP 25 ts.KazananID, ts.KazananTipi, COUNT(*) AS Galibiyet,
+              CAST(ROUND(COUNT(*) * 100.0 / NULLIF(@toplam, 0), 1) AS DECIMAL(5,1)) AS Yuzde,
+              ${nameExpr} AS Ad, ${imgExpr} AS Gorsel
+       FROM TurnuvaSonuclari ts
+       WHERE ts.TurnuvaID = @tid
+       GROUP BY ts.KazananID, ts.KazananTipi
+       ORDER BY COUNT(*) DESC, MAX(ts.TamamlanmaTarihi) DESC`, { tid: turnuvaId, toplam: toplamSecim }),
+    q(`SELECT TOP 10 ts.SonucID, ts.KazananID, ts.KazananTipi, ts.Boyut, ts.SureSaniye, ts.TamamlanmaTarihi,
+              u.KullaniciID, ISNULL(u.KullaniciAdi, N'Misafir') AS KullaniciAdi,
+              ${nameExpr} AS Ad, ${imgExpr} AS Gorsel
+       FROM TurnuvaSonuclari ts
+       LEFT JOIN Kullanicilar u ON u.KullaniciID = ts.KullaniciID
+       WHERE ts.TurnuvaID = @tid
+       ORDER BY ts.TamamlanmaTarihi DESC`, { tid: turnuvaId }),
+  ]);
+  return { toplamSecim, enCokKazananlar, sonSonuclar };
+}
+
+app.get('/api/turnuvalar', wrap(async (req, res) => {
+  const rows = await q(`
+    SELECT t.TurnuvaID, t.Slug, t.Baslik, t.Aciklama, t.Kategori, t.FiltreTurAdi, t.RolFiltre, t.VarsayilanBoyut,
+           CASE
+             WHEN t.Kategori = 'Film' AND t.FiltreTurAdi IS NULL THEN (SELECT COUNT(*) FROM Filmler)
+             WHEN t.Kategori = 'Film' THEN (SELECT COUNT(DISTINCT ft.FilmID) FROM FilmTurleri ft JOIN Turler tr ON tr.TurID = ft.TurID WHERE tr.TurAdi = t.FiltreTurAdi)
+             ELSE (SELECT COUNT(DISTINCT fk.KisiID) FROM FilmKadrosu fk WHERE fk.RolTipi = t.RolFiltre)
+           END AS AdaySayisi,
+           (SELECT COUNT(*) FROM TurnuvaSonuclari ts WHERE ts.TurnuvaID = t.TurnuvaID) AS OynanmaSayisi,
+           CASE
+             WHEN t.Kategori = 'Film' AND t.FiltreTurAdi IS NULL THEN (
+               SELECT STRING_AGG(AfisURL, '|') FROM (SELECT TOP 4 AfisURL FROM Filmler WHERE AfisURL IS NOT NULL ORDER BY FilmID) x
+             )
+             WHEN t.Kategori = 'Film' THEN (
+               SELECT STRING_AGG(AfisURL, '|') FROM (
+                 SELECT TOP 4 f.AfisURL FROM Filmler f
+                 JOIN FilmTurleri ft ON ft.FilmID = f.FilmID
+                 JOIN Turler tr ON tr.TurID = ft.TurID
+                 WHERE tr.TurAdi = t.FiltreTurAdi AND f.AfisURL IS NOT NULL
+                 ORDER BY f.FilmID
+               ) x
+             )
+             ELSE (
+               SELECT STRING_AGG(FotoURL, '|') FROM (
+                 SELECT TOP 4 k.FotoURL FROM Kisiler k
+                 WHERE k.FotoURL IS NOT NULL
+                   AND EXISTS (SELECT 1 FROM FilmKadrosu fk WHERE fk.KisiID = k.KisiID AND fk.RolTipi = t.RolFiltre)
+                 ORDER BY k.KisiID
+               ) x
+             )
+           END AS OnizlemeGorseller
+    FROM Turnuvalar t
+    ORDER BY t.TurnuvaID ASC`);
+
+  for (const t of rows) {
+    const { enCokKazananlar } = await turnuvaKazananListesi(t.TurnuvaID, t.Kategori);
+    t.EnCokKazanan = enCokKazananlar[0] || null;
+  }
+  res.json(rows);
+}));
+
+app.get('/api/turnuvalar/:slug', wrap(async (req, res) => {
+  const slug = String(req.params.slug || '').trim();
+  const [t] = await q('SELECT * FROM Turnuvalar WHERE Slug = @slug', { slug });
+  if (!t) return res.status(404).json({ hata: 'Turnuva bulunamadı.' });
+
+  let adaylar = [];
+  if (t.Kategori === 'Film') {
+    adaylar = await q(`
+      SELECT f.FilmID AS id, 'Film' AS tip, f.Baslik AS ad, f.OrijinalBaslik AS altAd,
+             f.VizyonYili AS yil, f.SureDakika AS sure, f.AfisURL AS gorsel, f.Ozet AS aciklama,
+             (SELECT CAST(AVG(g.Puan) AS DECIMAL(3,2)) FROM IzlemeGunlugu g WHERE g.FilmID = f.FilmID) AS puan,
+             (SELECT STRING_AGG(tr.TurAdi, ', ') FROM FilmTurleri ft2 JOIN Turler tr ON tr.TurID = ft2.TurID WHERE ft2.FilmID = f.FilmID) AS ekBilgi
+      FROM Filmler f
+      WHERE @tur IS NULL OR EXISTS (
+        SELECT 1 FROM FilmTurleri ft JOIN Turler tr ON tr.TurID = ft.TurID
+        WHERE ft.FilmID = f.FilmID AND tr.TurAdi = @tur
+      )
+      ORDER BY NEWID()`, { tur: t.FiltreTurAdi || null });
+  } else {
+    adaylar = await q(`
+      SELECT k.KisiID AS id, 'Kisi' AS tip, k.AdSoyad AS ad, k.Ulke AS altAd,
+             k.FotoURL AS gorsel,
+             (SELECT COUNT(DISTINCT fk2.FilmID) FROM FilmKadrosu fk2 WHERE fk2.KisiID = k.KisiID AND fk2.RolTipi = @rol) AS filmSayisi,
+             (SELECT STRING_AGG(Baslik, ', ') FROM (
+                SELECT DISTINCT TOP 3 f.Baslik FROM FilmKadrosu fk3
+                JOIN Filmler f ON f.FilmID = fk3.FilmID
+                WHERE fk3.KisiID = k.KisiID AND fk3.RolTipi = @rol
+                ORDER BY f.Baslik
+              ) fx) AS ekBilgi
+      FROM Kisiler k
+      WHERE EXISTS (SELECT 1 FROM FilmKadrosu fk WHERE fk.KisiID = k.KisiID AND fk.RolTipi = @rol)
+      ORDER BY CASE WHEN k.FotoURL IS NOT NULL THEN 0 ELSE 1 END, NEWID()`, { rol: t.RolFiltre || 'Oyuncu' });
+  }
+
+  const uygunBoyutlar = [8, 16, 32].filter((n) => n <= adaylar.length);
+  const istenen = intParam(req.query.boyut);
+  const boyut = uygunBoyutlar.includes(istenen)
+    ? istenen
+    : (uygunBoyutlar.includes(t.VarsayilanBoyut) ? t.VarsayilanBoyut : (uygunBoyutlar[uygunBoyutlar.length - 1] || adaylar.length));
+
+  const secilenAdaylar = adaylar.slice(0, boyut).map((a) => ({
+    ...a,
+    meta: a.tip === 'Film'
+      ? `${a.yil}${a.sure ? ` · ${a.sure} dk` : ''}${a.ekBilgi ? ` · ${a.ekBilgi}` : ''}`
+      : `${a.altAd ? `${a.altAd} · ` : ''}${a.filmSayisi} yapım`,
+    link: a.tip === 'Film' ? `#/film/${a.id}` : `#/kisi/${a.id}`,
+  }));
+
+  const gecmis = await turnuvaKazananListesi(t.TurnuvaID, t.Kategori);
+  res.json({
+    turnuva: t,
+    toplamAday: adaylar.length,
+    uygunBoyutlar,
+    boyut,
+    adaylar: secilenAdaylar,
+    ...gecmis,
+  });
+}));
+
+app.post('/api/turnuvalar/:slug/sonuc', wrap(async (req, res) => {
+  const slug = String(req.params.slug || '').trim();
+  const [t] = await q('SELECT * FROM Turnuvalar WHERE Slug = @slug', { slug });
+  if (!t) return res.status(404).json({ hata: 'Turnuva bulunamadı.' });
+  const kazananId = intParam(req.body?.kazananId);
+  const boyut = intParam(req.body?.boyut);
+  const rawSure = Number(req.body?.sureSaniye);
+  const sureSaniye = Number.isFinite(rawSure) && rawSure >= 0 && rawSure <= 36000 ? Math.round(rawSure) : null;
+  if (!kazananId || ![8, 16, 32].includes(boyut)) {
+    return res.status(400).json({ hata: 'Geçersiz kazanan veya turnuva boyutu.' });
+  }
+  const [varMi] = t.Kategori === 'Film'
+    ? await q('SELECT FilmID AS id FROM Filmler WHERE FilmID = @id', { id: kazananId })
+    : await q('SELECT KisiID AS id FROM Kisiler WHERE KisiID = @id', { id: kazananId });
+  if (!varMi) return res.status(404).json({ hata: 'Kazanan aday veri tabanında bulunamadı.' });
+
+  await q(
+    `INSERT INTO TurnuvaSonuclari (TurnuvaID, KullaniciID, KazananTipi, KazananID, Boyut, SureSaniye)
+     VALUES (@tid, @ben, @tip, @kid, @boyut, @sure)`,
+    { tid: t.TurnuvaID, ben: benId(req), tip: t.Kategori, kid: kazananId, boyut, sure: sureSaniye }
+  );
+  const gecmis = await turnuvaKazananListesi(t.TurnuvaID, t.Kategori);
+  res.status(201).json({ ok: true, kaydedildi: !!benId(req), ...gecmis });
 }));
 
 // ---------- yönetici ----------
@@ -574,7 +772,7 @@ app.delete('/api/admin/filmler/:id', girisGerekli, adminGerekli, wrap(async (req
 }));
 
 app.get('/api/admin/kisiler', girisGerekli, adminGerekli, wrap(async (req, res) => {
-  res.json(await q('SELECT KisiID, AdSoyad, DogumTarihi, Ulke FROM Kisiler ORDER BY AdSoyad'));
+  res.json(await q('SELECT KisiID, AdSoyad, DogumTarihi, Ulke, FotoURL FROM Kisiler ORDER BY AdSoyad'));
 }));
 
 app.post('/api/admin/kisiler', girisGerekli, adminGerekli, wrap(async (req, res) => {
