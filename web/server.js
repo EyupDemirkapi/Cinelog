@@ -248,15 +248,17 @@ app.get('/api/filmler', wrap(async (req, res) => {
   const ara = (req.query.ara || '').trim();
   const tur = intParam(req.query.tur);
   const siralama = {
+    imdb: 'ISNULL(f.ImdbPuani, 0) DESC, ISNULL(f.ImdbOySayisi, 0) DESC, f.Baslik',
     yeni: 'f.VizyonYili DESC, f.Baslik',
     eski: 'f.VizyonYili ASC, f.Baslik',
-    puan: 'ISNULL(AVG(g.Puan), 0) DESC, COUNT(g.GunlukID) DESC, f.Baslik',
-    populer: 'COUNT(g.GunlukID) DESC, ISNULL(AVG(g.Puan), 0) DESC, f.Baslik',
+    puan: 'ISNULL(AVG(g.Puan), 0) DESC, ISNULL(f.ImdbPuani, 0) DESC, COUNT(g.GunlukID) DESC, f.Baslik',
+    populer: 'COUNT(g.GunlukID) DESC, ISNULL(f.ImdbPuani, 0) DESC, f.Baslik',
     ad: 'f.Baslik ASC',
-  }[req.query.sirala] || 'f.VizyonYili DESC, f.Baslik';
+  }[req.query.sirala] || 'ISNULL(f.ImdbPuani, 0) DESC, ISNULL(f.ImdbOySayisi, 0) DESC, f.Baslik';
 
   const rows = await q(`
     SELECT f.FilmID, f.Baslik, f.OrijinalBaslik, f.VizyonYili, f.SureDakika, f.AfisURL,
+           f.ImdbPuani, f.ImdbOySayisi, f.LetterboxdPuani, f.RottenTomatoesPuani, f.MetacriticPuani,
            CAST(AVG(g.Puan) AS DECIMAL(3,2)) AS OrtalamaPuan,
            COUNT(g.GunlukID) AS KayitSayisi,
            (SELECT STRING_AGG(t.TurAdi, ', ') FROM FilmTurleri ft JOIN Turler t ON t.TurID = ft.TurID
@@ -265,7 +267,8 @@ app.get('/api/filmler', wrap(async (req, res) => {
     LEFT JOIN IzlemeGunlugu g ON g.FilmID = f.FilmID
     WHERE (@ara = N'' OR f.Baslik LIKE N'%' + @ara + N'%' OR f.OrijinalBaslik LIKE N'%' + @ara + N'%')
       AND (@tur IS NULL OR EXISTS (SELECT 1 FROM FilmTurleri ft WHERE ft.FilmID = f.FilmID AND ft.TurID = @tur))
-    GROUP BY f.FilmID, f.Baslik, f.OrijinalBaslik, f.VizyonYili, f.SureDakika, f.AfisURL
+    GROUP BY f.FilmID, f.Baslik, f.OrijinalBaslik, f.VizyonYili, f.SureDakika, f.AfisURL,
+             f.ImdbPuani, f.ImdbOySayisi, f.LetterboxdPuani, f.RottenTomatoesPuani, f.MetacriticPuani
     ORDER BY ${siralama}`, { ara, tur });
   res.json(rows);
 }));
@@ -274,12 +277,13 @@ app.get('/api/filmler/:id', wrap(async (req, res) => {
   const id = intParam(req.params.id);
   if (!id) return res.status(400).json({ hata: 'Geçersiz film numarası.' });
   const [film] = await q(`SELECT f.FilmID, f.Baslik, f.OrijinalBaslik, f.VizyonYili, f.SureDakika, f.Ozet, f.AfisURL,
+                                 f.ImdbPuani, f.ImdbOySayisi, f.LetterboxdPuani, f.RottenTomatoesPuani, f.MetacriticPuani,
                                  (SELECT CAST(AVG(g.Puan) AS DECIMAL(3,2)) FROM IzlemeGunlugu g WHERE g.FilmID = f.FilmID) AS OrtalamaPuan,
                                  (SELECT COUNT(*) FROM IzlemeGunlugu g WHERE g.FilmID = f.FilmID) AS KayitSayisi
                           FROM Filmler f WHERE f.FilmID = @id`, { id });
   if (!film) return res.status(404).json({ hata: 'Film bulunamadı.' });
   const ben = benId(req);
-  const [turler, kadro, incelemeler, izlenecek] = await Promise.all([
+  const [turler, kadro, incelemeler, izlenecek, siralamalar] = await Promise.all([
     q(`SELECT t.TurID, t.TurAdi FROM FilmTurleri ft JOIN Turler t ON t.TurID = ft.TurID
        WHERE ft.FilmID = @id ORDER BY t.TurAdi`, { id }),
     q(`SELECT fk.KadroID, k.KisiID, k.AdSoyad, k.FotoURL, fk.RolTipi, fk.KarakterAdi FROM FilmKadrosu fk
@@ -292,8 +296,15 @@ app.get('/api/filmler/:id', wrap(async (req, res) => {
        FROM IzlemeGunlugu g JOIN Kullanicilar u ON u.KullaniciID = g.KullaniciID
        WHERE g.FilmID = @id ORDER BY g.IzlenmeTarihi DESC, g.GunlukID DESC`, { id, ben }),
     q(`SELECT 1 AS Var FROM IzleneceklerListesi WHERE KullaniciID = @ben AND FilmID = @id`, { id, ben }),
+    q(`SELECT l.ListeID, l.ListeAdi, lf.SiraNo,
+              (SELECT COUNT(*) FROM ListeFilmleri lf2 WHERE lf2.ListeID = l.ListeID) AS ToplamFilm
+       FROM ListeFilmleri lf
+       JOIN Listeler l ON l.ListeID = lf.ListeID
+       WHERE lf.FilmID = @id AND l.HerkeseAcikMi = 1
+         AND (SELECT COUNT(*) FROM ListeFilmleri lf3 WHERE lf3.ListeID = l.ListeID) >= 50
+       ORDER BY ISNULL(lf.SiraNo, 999999) ASC, l.ListeID ASC`, { id }),
   ]);
-  res.json({ ...film, turler, kadro, incelemeler, izlenecekteMi: izlenecek.length > 0 });
+  res.json({ ...film, turler, kadro, incelemeler, izlenecekteMi: izlenecek.length > 0, siralamalar });
 }));
 
 // ---------- kişiler ----------
@@ -303,7 +314,7 @@ app.get('/api/kisiler/:id', wrap(async (req, res) => {
   const [kisi] = await q(`SELECT KisiID, AdSoyad, DogumTarihi, Ulke, FotoURL FROM Kisiler WHERE KisiID = @id`, { id });
   if (!kisi) return res.status(404).json({ hata: 'Kişi bulunamadı.' });
   kisi.filmler = await q(`
-    SELECT f.FilmID, f.Baslik, f.VizyonYili, f.AfisURL, fk.RolTipi, fk.KarakterAdi,
+    SELECT f.FilmID, f.Baslik, f.VizyonYili, f.AfisURL, f.ImdbPuani, fk.RolTipi, fk.KarakterAdi,
            (SELECT CAST(AVG(g.Puan) AS DECIMAL(3,2)) FROM IzlemeGunlugu g WHERE g.FilmID = f.FilmID) AS OrtalamaPuan
     FROM FilmKadrosu fk
     JOIN Filmler f ON f.FilmID = fk.FilmID
@@ -400,6 +411,7 @@ app.get('/api/profil', girisGerekli, wrap(async (req, res) => {
        FROM IzlemeGunlugu g JOIN Filmler f ON f.FilmID = g.FilmID
        WHERE g.KullaniciID = @ben ORDER BY g.IzlenmeTarihi DESC, g.GunlukID DESC`, { ben }),
     q(`SELECT i.FilmID, f.Baslik, f.OrijinalBaslik, f.VizyonYili, f.SureDakika, f.AfisURL, i.EklenmeTarihi,
+              f.ImdbPuani, f.ImdbOySayisi, f.LetterboxdPuani, f.RottenTomatoesPuani, f.MetacriticPuani,
               (SELECT CAST(AVG(g2.Puan) AS DECIMAL(3,2)) FROM IzlemeGunlugu g2 WHERE g2.FilmID = f.FilmID) AS OrtalamaPuan,
               (SELECT STRING_AGG(t.TurAdi, ', ') FROM FilmTurleri ft JOIN Turler t ON t.TurID = ft.TurID WHERE ft.FilmID = f.FilmID) AS Turler
        FROM IzleneceklerListesi i
@@ -452,14 +464,18 @@ app.get('/api/listeler', wrap(async (req, res) => {
   res.json(await q(`
     SELECT l.ListeID, l.ListeAdi, l.Aciklama, l.HerkeseAcikMi, l.OlusturmaTarihi, l.KullaniciID, u.KullaniciAdi,
            (SELECT COUNT(*) FROM ListeFilmleri lf WHERE lf.ListeID = l.ListeID) AS FilmSayisi,
-           (SELECT STRING_AGG(AfisURL, '|') FROM (
-             SELECT TOP 4 f.AfisURL FROM ListeFilmleri lf JOIN Filmler f ON f.FilmID = lf.FilmID
+           (SELECT STRING_AGG(AfisURL, '|') WITHIN GROUP (ORDER BY SiraKey, Baslik) FROM (
+             SELECT TOP 4 f.AfisURL, ISNULL(lf.SiraNo, 2147483647) AS SiraKey, f.Baslik
+             FROM ListeFilmleri lf JOIN Filmler f ON f.FilmID = lf.FilmID
              WHERE lf.ListeID = l.ListeID AND f.AfisURL IS NOT NULL
              ORDER BY ISNULL(lf.SiraNo, 2147483647), f.Baslik
            ) x) AS Afisler
     FROM Listeler l JOIN Kullanicilar u ON u.KullaniciID = l.KullaniciID
     WHERE l.HerkeseAcikMi = 1 OR l.KullaniciID = @ben
-    ORDER BY l.OlusturmaTarihi DESC`, { ben: benId(req) }));
+    ORDER BY
+      CASE WHEN (SELECT COUNT(*) FROM ListeFilmleri lf WHERE lf.ListeID = l.ListeID) >= 50 THEN 0 ELSE 1 END,
+      (SELECT COUNT(*) FROM ListeFilmleri lf WHERE lf.ListeID = l.ListeID) DESC,
+      l.OlusturmaTarihi DESC`, { ben: benId(req) }));
 }));
 
 app.get('/api/listeler/:id', wrap(async (req, res) => {
@@ -468,9 +484,17 @@ app.get('/api/listeler/:id', wrap(async (req, res) => {
   const [liste] = await q(`SELECT l.*, u.KullaniciAdi FROM Listeler l JOIN Kullanicilar u ON u.KullaniciID = l.KullaniciID
                            WHERE l.ListeID = @id AND (l.HerkeseAcikMi = 1 OR l.KullaniciID = @ben)`, { id, ben: benId(req) });
   if (!liste) return res.status(404).json({ hata: 'Liste bulunamadı.' });
-  liste.filmler = await q(`SELECT lf.SiraNo, f.FilmID, f.Baslik, f.VizyonYili, f.AfisURL FROM ListeFilmleri lf
-                           JOIN Filmler f ON f.FilmID = lf.FilmID WHERE lf.ListeID = @id
-                           ORDER BY ISNULL(lf.SiraNo, 2147483647), f.Baslik`, { id });
+  liste.filmler = await q(`
+    SELECT lf.SiraNo, f.FilmID, f.Baslik, f.OrijinalBaslik, f.VizyonYili, f.SureDakika, f.AfisURL,
+           f.ImdbPuani, f.ImdbOySayisi, f.LetterboxdPuani, f.RottenTomatoesPuani, f.MetacriticPuani,
+           (SELECT CAST(AVG(g.Puan) AS DECIMAL(3,2)) FROM IzlemeGunlugu g WHERE g.FilmID = f.FilmID) AS OrtalamaPuan,
+           (SELECT COUNT(*) FROM IzlemeGunlugu g WHERE g.FilmID = f.FilmID) AS KayitSayisi,
+           (SELECT STRING_AGG(t.TurAdi, ', ') FROM FilmTurleri ft JOIN Turler t ON t.TurID = ft.TurID WHERE ft.FilmID = f.FilmID) AS Turler,
+           (SELECT STRING_AGG(k.AdSoyad, ', ') FROM FilmKadrosu fk JOIN Kisiler k ON k.KisiID = fk.KisiID WHERE fk.FilmID = f.FilmID AND fk.RolTipi = 'Yonetmen') AS Yonetmen
+    FROM ListeFilmleri lf
+    JOIN Filmler f ON f.FilmID = lf.FilmID
+    WHERE lf.ListeID = @id
+    ORDER BY ISNULL(lf.SiraNo, 2147483647), f.Baslik`, { id });
   res.json(liste);
 }));
 
@@ -843,14 +867,30 @@ app.post('/api/admin/testler/:id/karar', girisGerekli, adminGerekli, wrap(async 
   res.json({ ok: true });
 }));
 
+function floatAralik(deger, min, max, basamak = 1) {
+  if (deger === undefined || deger === null || String(deger).trim() === '') return null;
+  const n = Number(String(deger).replace(',', '.'));
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return Number(n.toFixed(basamak));
+}
+
+function intAralik(deger, min, max) {
+  if (deger === undefined || deger === null || String(deger).trim() === '') return null;
+  const n = Number(deger);
+  if (!Number.isInteger(n) || n < min || n > max) return null;
+  return n;
+}
+
 app.post('/api/admin/filmler', girisGerekli, adminGerekli, wrap(async (req, res) => {
-  const { baslik, orijinalBaslik, vizyonYili, sureDakika, ozet, afisUrl, turIdleri } = req.body || {};
+  const { baslik, orijinalBaslik, vizyonYili, sureDakika, ozet, afisUrl, turIdleri,
+          imdbPuani, letterboxdPuani, rottenTomatoesPuani, metacriticPuani } = req.body || {};
   const ad = (baslik || '').trim();
   const yil = intParam(vizyonYili);
   if (!ad || !yil) return res.status(400).json({ hata: 'Başlık ve geçerli bir vizyon yılı gerekli.' });
   const filmId = await transaction(async (tq) => {
-    const [f] = await tq(`INSERT INTO Filmler (Baslik, OrijinalBaslik, VizyonYili, SureDakika, Ozet, AfisURL)
-                          OUTPUT INSERTED.FilmID VALUES (@b, @ob, @y, @s, @o, @a)`,
+    const [f] = await tq(`INSERT INTO Filmler (Baslik, OrijinalBaslik, VizyonYili, SureDakika, Ozet, AfisURL,
+                                               ImdbPuani, LetterboxdPuani, RottenTomatoesPuani, MetacriticPuani)
+                          OUTPUT INSERTED.FilmID VALUES (@b, @ob, @y, @s, @o, @a, @imdb, @lb, @rt, @mc)`,
     {
       b: ad,
       ob: (orijinalBaslik || '').trim() || null,
@@ -858,6 +898,10 @@ app.post('/api/admin/filmler', girisGerekli, adminGerekli, wrap(async (req, res)
       s: intParam(sureDakika),
       o: (ozet || '').trim() || null,
       a: (afisUrl || '').trim() || null,
+      imdb: floatAralik(imdbPuani, 0, 10, 1),
+      lb: floatAralik(letterboxdPuani, 0, 5, 2),
+      rt: intAralik(rottenTomatoesPuani, 0, 100),
+      mc: intAralik(metacriticPuani, 0, 100),
     });
     await filmTurleriniGuncelle(tq, f.FilmID, turIdleri);
     return f.FilmID;
@@ -867,7 +911,8 @@ app.post('/api/admin/filmler', girisGerekli, adminGerekli, wrap(async (req, res)
 
 app.put('/api/admin/filmler/:id', girisGerekli, adminGerekli, wrap(async (req, res) => {
   const id = intParam(req.params.id);
-  const { baslik, orijinalBaslik, vizyonYili, sureDakika, ozet, afisUrl, turIdleri } = req.body || {};
+  const { baslik, orijinalBaslik, vizyonYili, sureDakika, ozet, afisUrl, turIdleri,
+          imdbPuani, letterboxdPuani, rottenTomatoesPuani, metacriticPuani } = req.body || {};
   const ad = (baslik || '').trim();
   const yil = intParam(vizyonYili);
   if (!id || !ad || !yil) return res.status(400).json({ hata: 'Geçerli film numarası, başlık ve vizyon yılı gerekli.' });
@@ -876,7 +921,9 @@ app.put('/api/admin/filmler/:id', girisGerekli, adminGerekli, wrap(async (req, r
     if (!mevcut) return false;
     await tq(`UPDATE Filmler
               SET Baslik = @b, OrijinalBaslik = @ob, VizyonYili = @y,
-                  SureDakika = @s, Ozet = @o, AfisURL = @a
+                  SureDakika = @s, Ozet = @o, AfisURL = @a,
+                  ImdbPuani = @imdb, LetterboxdPuani = @lb,
+                  RottenTomatoesPuani = @rt, MetacriticPuani = @mc
               WHERE FilmID = @id`,
     {
       id,
@@ -886,6 +933,10 @@ app.put('/api/admin/filmler/:id', girisGerekli, adminGerekli, wrap(async (req, r
       s: intParam(sureDakika),
       o: (ozet || '').trim() || null,
       a: (afisUrl || '').trim() || null,
+      imdb: floatAralik(imdbPuani, 0, 10, 1),
+      lb: floatAralik(letterboxdPuani, 0, 5, 2),
+      rt: intAralik(rottenTomatoesPuani, 0, 100),
+      mc: intAralik(metacriticPuani, 0, 100),
     });
     await filmTurleriniGuncelle(tq, id, turIdleri);
     return true;

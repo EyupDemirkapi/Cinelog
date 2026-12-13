@@ -139,6 +139,111 @@ function afis(f, ekstra = '') {
   return `<div class="afis"><img src="${esc(f.AfisURL)}" alt="${esc(f.Baslik)}" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span hidden>${bas(f.Baslik)}</span>${ekstra}</div>`;
 }
 
+function oyFormat(n) {
+  const s = Number(n);
+  if (!Number.isFinite(s) || s <= 0) return '';
+  if (s >= 1_000_000) return `${(s / 1_000_000).toFixed(1).replace('.', ',')}M oy`;
+  if (s >= 1_000) return `${Math.round(s / 1_000)}B oy`;
+  return `${s} oy`;
+}
+
+function afisPuanRozeti(f) {
+  if (f.ImdbPuani != null) {
+    return `<span class="afis-puan-rozet imdb-kose" title="IMDb Puanı"><span class="imdb-mini-etiket">IMDb</span> ${Number(f.ImdbPuani).toFixed(1)}</span>`;
+  }
+  if (f.OrtalamaPuan != null) {
+    return `<span class="afis-puan-rozet">${yildiz(f.OrtalamaPuan)}</span>`;
+  }
+  return '';
+}
+
+function mcRenkSinif(p) {
+  const n = Number(p);
+  if (n >= 61) return 'mc-yesil';
+  if (n >= 40) return 'mc-sari';
+  return 'mc-kirmizi';
+}
+
+function platformMiniRozetlerHtml(f) {
+  const parcalar = [];
+  if (f.ImdbPuani != null) {
+    parcalar.push(`<span class="plat-mini imdb" title="IMDb Puanı"><strong>IMDb</strong> ${Number(f.ImdbPuani).toFixed(1)}</span>`);
+  }
+  if (f.LetterboxdPuani != null) {
+    parcalar.push(`<span class="plat-mini lb" title="Letterboxd Puanı"><strong>LB</strong> ${Number(f.LetterboxdPuani).toFixed(2)}</span>`);
+  }
+  if (f.RottenTomatoesPuani != null) {
+    parcalar.push(`<span class="plat-mini rt" title="Rotten Tomatoes Tomatometer">🍅 %${f.RottenTomatoesPuani}</span>`);
+  }
+  if (f.MetacriticPuani != null) {
+    parcalar.push(`<span class="plat-mini mc ${mcRenkSinif(f.MetacriticPuani)}" title="Metacritic Metascore"><strong>MC</strong> ${f.MetacriticPuani}</span>`);
+  }
+  return parcalar.join('');
+}
+
+function kisaListeAdi(ad) {
+  return String(ad || '')
+    .replace(/^BFI Sight & Sound\s*[—-].*$/i, 'BFI Sight & Sound Top 100')
+    .replace(/^AFI Top 100\s*[—-].*$/i, 'AFI Top 100')
+    .replace(/^Rotten Tomatoes\s*[—-].*$/i, 'Rotten Tomatoes Top 100')
+    .replace(/^Metacritic\s*[—-].*$/i, 'Metacritic Top 100')
+    .replace(/^Letterboxd Official Top 100$/i, 'Letterboxd Top 100');
+}
+
+function platformDetayPanelHtml(f) {
+  const kartlar = [];
+  if (f.ImdbPuani != null) {
+    kartlar.push(`
+      <div class="plat-kart imdb">
+        <div class="plat-ust"><span class="plat-logo imdb">IMDb</span><span class="plat-olcek">/ 10</span></div>
+        <div class="plat-deger">${Number(f.ImdbPuani).toFixed(1)}</div>
+        <div class="plat-alt">${esc(oyFormat(f.ImdbOySayisi) || 'Resmi IMDb puanı')}</div>
+      </div>`);
+  }
+  if (f.LetterboxdPuani != null) {
+    kartlar.push(`
+      <div class="plat-kart lb">
+        <div class="plat-ust"><span class="plat-logo lb"><span class="lb-noktalar"><i></i><i></i><i></i></span>Letterboxd</span><span class="plat-olcek">/ 5.0</span></div>
+        <div class="plat-deger">${Number(f.LetterboxdPuani).toFixed(2)}</div>
+        <div class="plat-alt">Sinefil topluluk ortalaması</div>
+      </div>`);
+  }
+  if (f.RottenTomatoesPuani != null) {
+    const rt = Number(f.RottenTomatoesPuani);
+    kartlar.push(`
+      <div class="plat-kart rt">
+        <div class="plat-ust"><span class="plat-logo rt">🍅 Rotten Tomatoes</span></div>
+        <div class="plat-deger">%${rt}</div>
+        <div class="plat-alt">${rt >= 75 ? 'Eleştirmen Onaylı (Certified Fresh)' : rt >= 60 ? 'Olumlu (Fresh)' : 'Karışık (Rotten)'}</div>
+      </div>`);
+  }
+  if (f.MetacriticPuani != null) {
+    const mc = Number(f.MetacriticPuani);
+    kartlar.push(`
+      <div class="plat-kart mc">
+        <div class="plat-ust"><span class="plat-logo mc">Metacritic</span><span class="plat-olcek">/ 100</span></div>
+        <div class="plat-deger-satir"><span class="mc-kutu ${mcRenkSinif(mc)}">${mc}</span><span class="plat-alt-yan">${mc >= 81 ? 'Evrensel Beğeni' : mc >= 61 ? 'Genel Beğeni' : 'Karışık Eleştiri'}</span></div>
+      </div>`);
+  }
+  kartlar.push(`
+    <div class="plat-kart cinelog">
+      <div class="plat-ust"><span class="plat-logo cinelog">Cinelog</span><span class="plat-olcek">/ 5.0</span></div>
+      <div class="plat-deger-satir">
+        <span class="plat-deger" style="font-size:1.3rem">${f.OrtalamaPuan != null ? Number(f.OrtalamaPuan).toFixed(1) : '–'}</span>
+        ${yildizGoruntu(f.OrtalamaPuan)}
+      </div>
+      <div class="plat-alt">${f.KayitSayisi} üye değerlendirmesi</div>
+    </div>`);
+
+  const siralamalar = (f.siralamalar || []).map((s) =>
+    `<a href="#/liste/${s.ListeID}" class="siralama-hap" title="${esc(s.ListeAdi)} listesinde #${s.SiraNo}. sırada">🏆 ${esc(kisaListeAdi(s.ListeAdi))} <strong>#${s.SiraNo}</strong></a>`
+  ).join('');
+
+  return `
+    <div class="platform-puan-seridi">${kartlar.join('')}</div>
+    ${siralamalar ? `<div class="siralama-kusagi">${siralamalar}</div>` : ''}`;
+}
+
 function gunlukSatirHtml(g, silButonu = false) {
   const turler = (g.Turler || '').split(',').map((s) => s.trim()).filter(Boolean);
   const altMeta = [
@@ -198,6 +303,12 @@ function filmFormHtml(turler, film = null, seciliTurIdleri = []) {
         <label>Vizyon yılı <input name="vizyonYili" type="number" min="1888" max="2100" required value="${esc(film?.VizyonYili || '')}"></label>
         <label>Süre (dk) <input name="sureDakika" type="number" min="1" value="${esc(film?.SureDakika || '')}"></label>
       </div>
+      <div class="satir">
+        <label style="flex:1;min-width:120px">IMDb (/10) <input name="imdbPuani" type="number" step="0.1" min="0" max="10" placeholder="8.8" value="${esc(film?.ImdbPuani ?? '')}"></label>
+        <label style="flex:1;min-width:120px">Letterboxd (/5) <input name="letterboxdPuani" type="number" step="0.01" min="0" max="5" placeholder="4.35" value="${esc(film?.LetterboxdPuani ?? '')}"></label>
+        <label style="flex:1;min-width:120px">Rotten Tomatoes (%) <input name="rottenTomatoesPuani" type="number" min="0" max="100" placeholder="94" value="${esc(film?.RottenTomatoesPuani ?? '')}"></label>
+        <label style="flex:1;min-width:120px">Metacritic (/100) <input name="metacriticPuani" type="number" min="0" max="100" placeholder="88" value="${esc(film?.MetacriticPuani ?? '')}"></label>
+      </div>
       <label>Afiş URL (isteğe bağlı) <input name="afisUrl" maxlength="300" placeholder="https://… veya /img/afis.jpg" value="${esc(film?.AfisURL || '')}"></label>
       <label>Özet <textarea name="ozet">${esc(film?.Ozet || '')}</textarea></label>
       <div>
@@ -229,7 +340,7 @@ const sayfalar = {
   async filmler(_, params) {
     const ara = params.get('ara') || '';
     const tur = params.get('tur') || '';
-    const sirala = params.get('sirala') || 'puan';
+    const sirala = params.get('sirala') || 'imdb';
     const [turler, filmler] = await Promise.all([
       api('/api/turler'),
       api(`/api/filmler?ara=${encodeURIComponent(ara)}&tur=${encodeURIComponent(tur)}&sirala=${encodeURIComponent(sirala)}`),
@@ -255,10 +366,11 @@ const sayfalar = {
           ${turler.map((t) => `<option value="${t.TurID}" ${String(t.TurID) === tur ? 'selected' : ''}>${esc(t.TurAdi)}</option>`).join('')}
         </select>
         <select name="sirala">
-          <option value="puan" ${sirala === 'puan' ? 'selected' : ''}>En yüksek puan</option>
-          <option value="populer" ${sirala === 'populer' ? 'selected' : ''}>En çok izlenen</option>
-          <option value="yeni" ${sirala === 'yeni' ? 'selected' : ''}>En yeni</option>
-          <option value="eski" ${sirala === 'eski' ? 'selected' : ''}>En eski</option>
+          <option value="imdb" ${sirala === 'imdb' ? 'selected' : ''}>IMDb puanı (Yüksek → Düşük)</option>
+          <option value="puan" ${sirala === 'puan' ? 'selected' : ''}>Cinelog puanı (Yüksek → Düşük)</option>
+          <option value="populer" ${sirala === 'populer' ? 'selected' : ''}>En çok incelenen</option>
+          <option value="yeni" ${sirala === 'yeni' ? 'selected' : ''}>Vizyon yılı (En yeni)</option>
+          <option value="eski" ${sirala === 'eski' ? 'selected' : ''}>Vizyon yılı (En eski)</option>
           <option value="ad" ${sirala === 'ad' ? 'selected' : ''}>Ada göre (A–Z)</option>
         </select>
         <button>Ara</button>
@@ -274,11 +386,11 @@ const sayfalar = {
       <div class="izgara">
         ${filmler.map((f) => `
           <a class="film-kart" href="#/film/${f.FilmID}">
-            ${afis(f, f.OrtalamaPuan != null ? `<span class="afis-puan-rozet">${yildiz(f.OrtalamaPuan)}</span>` : '')}
+            ${afis(f, afisPuanRozeti(f))}
             <h3 title="${esc(f.Baslik)}">${esc(f.Baslik)}</h3>
             <div class="film-meta">
               <span>${f.VizyonYili}${f.SureDakika ? ` · ${f.SureDakika} dk` : ''}</span>
-              <span>${f.KayitSayisi} kayıt</span>
+              <span>${f.OrtalamaPuan != null ? `<span class="puan">${yildiz(f.OrtalamaPuan)}</span>` : (f.LetterboxdPuani != null ? `LB ${Number(f.LetterboxdPuani).toFixed(1)}` : `${f.KayitSayisi} kayıt`)}</span>
             </div>
             <div class="film-turler">${esc(f.Turler || '')}</div>
           </a>`).join('')}
@@ -321,11 +433,7 @@ const sayfalar = {
               </div>` : ''}
             </div>
 
-            <div class="film-puan-kutu">
-              ${yildizGoruntu(f.OrtalamaPuan)}
-              <span class="puan" style="font-size:1.15rem">${f.OrtalamaPuan != null ? Number(f.OrtalamaPuan).toFixed(1) : '–'}</span>
-              <span class="soluk" style="font-size:.86rem">${f.KayitSayisi} değerlendirme</span>
-            </div>
+            ${platformDetayPanelHtml(f)}
 
             <p>${f.turler.map((t) => `<a class="etiket" href="#/filmler?tur=${t.TurID}">${esc(t.TurAdi)}</a>`).join('')}</p>
             <p style="color:var(--ikincil-yazi);max-width:68ch">${esc(f.Ozet || 'Özet bilgisi eklenmemiş.')}</p>
@@ -509,7 +617,7 @@ const sayfalar = {
       <div class="izgara">
         ${k.filmler.map((f) => `
           <a class="film-kart" href="#/film/${f.FilmID}">
-            ${afis(f, f.OrtalamaPuan != null ? `<span class="afis-puan-rozet">${yildiz(f.OrtalamaPuan)}</span>` : '')}
+            ${afis(f, afisPuanRozeti(f))}
             <h3>${esc(f.Baslik)}</h3>
             <div class="film-meta"><span>${f.VizyonYili}</span><span>${f.RolTipi === 'Yonetmen' ? 'Yönetmen' : 'Oyuncu'}</span></div>
             ${f.KarakterAdi ? `<div class="film-turler">${esc(f.KarakterAdi)}</div>` : ''}
@@ -549,33 +657,109 @@ const sayfalar = {
 
   async listeler() {
     const listeler = await api('/api/listeler');
+    const buyukSayisi = listeler.filter((l) => Number(l.FilmSayisi) >= 50).length;
+    const toplamSecim = listeler.reduce((t, l) => t + (Number(l.FilmSayisi) || 0), 0);
+
     $app.innerHTML = `
-      <div class="satir" style="justify-content:space-between;margin-bottom:1rem">
-        <div><h1 style="margin:0">Film listeleri</h1><p class="soluk" style="margin:.2rem 0 0">Topluluğun seçtiği özel film koleksiyonları</p></div>
-      </div>
+      <section class="vitrin">
+        <div>
+          <h1>Film Listeleri ve Küresel Sıralamalar</h1>
+          <p>IMDb Top 250, Sight &amp; Sound, Letterboxd, AFI, Rotten Tomatoes ve Metacritic gibi saygın sinema otoritelerinin tam sıralamaları ve özel koleksiyonlar.</p>
+        </div>
+        <div class="vitrin-istat">
+          <div><strong>${listeler.length}</strong><span>Liste</span></div>
+          <div><strong>${buyukSayisi}</strong><span>Top Sıralama</span></div>
+          <div><strong>${toplamSecim}</strong><span>Liste Kaydı</span></div>
+        </div>
+      </section>
+
       ${ben ? `
-      <details class="kart" style="margin-bottom:1.25rem"><summary style="cursor:pointer;font-weight:700">+ Yeni liste oluştur</summary>
+      <details class="kart" style="margin-bottom:1.15rem"><summary style="cursor:pointer;font-weight:700">+ Yeni liste oluştur</summary>
         <form class="form" id="listeForm" style="margin-top:.9rem">
           <label>Liste adı <input name="listeAdi" required maxlength="100"></label>
-          <label>Açıklama <textarea name="aciklama" maxlength="500"></textarea></label>
+          <label>Açıklama <textarea name="aciklama" maxlength="1000"></textarea></label>
           <label class="yan"><input type="checkbox" name="herkeseAcik" checked> Herkese açık</label>
           <div><button>Oluştur</button></div>
         </form></details>` : ''}
-      <div class="izgara-genis">
-        ${listeler.map((l) => {
-          const afisler = (l.Afisler || '').split('|').filter(Boolean);
-          const hucreler = [0, 1, 2, 3].map((idx) => afisler[idx]
-            ? `<div class="afis-kolaj-hucre"><img src="${esc(afisler[idx])}" alt="" loading="lazy"></div>`
-            : `<div class="afis-kolaj-hucre">·</div>`).join('');
-          return `
-          <a class="kart" href="#/liste/${l.ListeID}">
+
+      <div class="arac" id="listelerArac">
+        <input id="listelerAra" placeholder="Liste adı veya açıklama ara… (örn. IMDb, BFI, AFI, Bilim Kurgu)" style="flex:1;min-width:220px">
+        <select id="listelerKategori">
+          <option value="tumu">Tüm listeler (${listeler.length})</option>
+          <option value="platform">Prestijli Top Listeleri (${buyukSayisi})</option>
+          <option value="ozel">Tematik Koleksiyonlar (${listeler.length - buyukSayisi})</option>
+        </select>
+        <select id="listelerSirala">
+          <option value="varsayilan">Öne çıkan sıralama</option>
+          <option value="film_cok">Film sayısı (çok → az)</option>
+          <option value="yeni">En yeni oluşturulan</option>
+          <option value="ad">Liste adı (A–Z)</option>
+        </select>
+      </div>
+
+      <div id="listelerIzgara" class="izgara-genis"></div>`;
+
+    const $ara = document.getElementById('listelerAra');
+    const $kat = document.getElementById('listelerKategori');
+    const $sir = document.getElementById('listelerSirala');
+    const $izgara = document.getElementById('listelerIzgara');
+
+    const cizListeler = () => {
+      const qStr = ($ara.value || '').trim().toLocaleLowerCase('tr-TR');
+      const kat = $kat.value;
+      const sir = $sir.value;
+
+      let secili = listeler.filter((l) => {
+        const buyukMu = Number(l.FilmSayisi) >= 50;
+        if (kat === 'platform' && !buyukMu) return false;
+        if (kat === 'ozel' && buyukMu) return false;
+        if (qStr) {
+          const metin = `${l.ListeAdi || ''} ${l.Aciklama || ''} ${l.KullaniciAdi || ''}`.toLocaleLowerCase('tr-TR');
+          if (!metin.includes(qStr)) return false;
+        }
+        return true;
+      });
+
+      secili = [...secili];
+      if (sir === 'film_cok') secili.sort((a, b) => (Number(b.FilmSayisi) || 0) - (Number(a.FilmSayisi) || 0));
+      else if (sir === 'yeni') secili.sort((a, b) => new Date(b.OlusturmaTarihi || 0) - new Date(a.OlusturmaTarihi || 0));
+      else if (sir === 'ad') secili.sort((a, b) => String(a.ListeAdi || '').localeCompare(String(b.ListeAdi || ''), 'tr'));
+
+      if (!secili.length) {
+        $izgara.innerHTML = '<p class="soluk">Aradığınız kriterde liste bulunamadı.</p>';
+        return;
+      }
+
+      $izgara.innerHTML = secili.map((l) => {
+        const buyukMu = Number(l.FilmSayisi) >= 50;
+        const afisler = (l.Afisler || '').split('|').filter(Boolean);
+        const hucreler = [0, 1, 2, 3].map((idx) => afisler[idx]
+          ? `<div class="afis-kolaj-hucre">
+               <img src="${esc(afisler[idx])}" alt="" loading="lazy">
+               ${buyukMu ? `<span class="kolaj-sira-etiket">#${idx + 1}</span>` : ''}
+             </div>`
+          : `<div class="afis-kolaj-hucre">·</div>`).join('');
+        return `
+          <a class="kart liste-kart ${buyukMu ? 'prestij' : ''}" href="#/liste/${l.ListeID}">
             <div class="afis-kolaj">${hucreler}</div>
-            <h3>${esc(l.ListeAdi)} ${l.HerkeseAcikMi ? '' : '🔒'}</h3>
-            <div class="soluk" style="font-size:.85rem">${esc(l.KullaniciAdi)} · ${l.FilmSayisi} film</div>
-            <p style="margin:.45rem 0 0;color:var(--ikincil-yazi);font-size:.9rem">${esc(l.Aciklama || '')}</p>
+            <div class="satir" style="justify-content:space-between;gap:.45rem;margin-bottom:.35rem">
+              ${buyukMu
+                ? `<span class="prestij-rozet">🏆 Top Sıralama · ${l.FilmSayisi} film</span>`
+                : `<span class="etiket" style="margin:0">${l.FilmSayisi} film</span>`}
+              <span class="soluk" style="font-size:.8rem">${esc(l.KullaniciAdi)}</span>
+            </div>
+            <h3 style="margin-bottom:.35rem">${esc(l.ListeAdi)} ${l.HerkeseAcikMi ? '' : '🔒'}</h3>
+            <p class="liste-kart-aciklama">${esc(l.Aciklama || '')}</p>
           </a>`;
-        }).join('') || '<p class="soluk">Henüz liste yok.</p>'}
-      </div>`;
+      }).join('');
+    };
+
+    [$ara, $kat, $sir].forEach((el) => {
+      el.addEventListener('input', cizListeler);
+      el.addEventListener('change', cizListeler);
+    });
+    cizListeler();
+
     document.getElementById('listeForm')?.addEventListener('submit', async (e) => {
       e.preventDefault(); const fd = new FormData(e.target);
       try { const l = await api('/api/listeler', { method: 'POST',
@@ -591,39 +775,267 @@ const sayfalar = {
     const listedekiler = new Set(l.filmler.map((f) => f.FilmID));
     const eklenebilir = tumFilmler.filter((f) => !listedekiler.has(f.FilmID));
 
+    const turSet = new Set();
+    l.filmler.forEach((f) => {
+      (f.Turler || '').split(',').map((t) => t.trim()).filter(Boolean).forEach((t) => turSet.add(t));
+    });
+    const mevcutTurler = [...turSet].sort((a, b) => a.localeCompare(b, 'tr'));
+    const yillar = l.filmler.map((f) => Number(f.VizyonYili)).filter(Boolean);
+    const yilAralik = yillar.length ? `${Math.min(...yillar)}–${Math.max(...yillar)}` : '–';
+
     $app.innerHTML = `
-      <h1>${esc(l.ListeAdi)} ${l.HerkeseAcikMi ? '' : '🔒'}</h1>
-      <p class="soluk"><a href="#/kullanici/${l.KullaniciID}">${esc(l.KullaniciAdi)}</a> tarafından · ${tarih(l.OlusturmaTarihi)} · ${l.filmler.length} film</p>
-      <p style="color:var(--ikincil-yazi)">${esc(l.Aciklama || '')}</p>
-      ${sahibim ? `
-      <div class="satir" style="margin:1rem 0">
-        ${eklenebilir.length ? `<form class="satir" id="listeFilmEkle">
-          <select name="filmId" required><option value="">Listeye film ekle…</option>
-            ${eklenebilir.map((f) => `<option value="${f.FilmID}">${esc(f.Baslik)} (${f.VizyonYili})</option>`).join('')}</select>
-          <button>Ekle</button>
-        </form>` : '<span class="soluk">Tüm filmler zaten bu listede.</span>'}
-      </div>
-      <details class="kart" style="margin-bottom:1.1rem"><summary style="cursor:pointer;font-weight:600">Listeyi düzenle</summary>
-        <form class="form" id="listeDuzenle" style="margin-top:.85rem">
+      <section class="kart liste-baslik-kart">
+        <div class="satir" style="justify-content:space-between;align-items:flex-start;gap:1rem">
+          <div style="flex:1;min-width:240px">
+            <div class="satir" style="gap:.5rem;margin-bottom:.45rem">
+              <a href="#/listeler" class="etiket" style="margin:0">← Tüm listeler</a>
+              ${l.filmler.length >= 50 ? '<span class="prestij-rozet">🏆 Küresel Sinema Sıralaması</span>' : ''}
+              ${l.HerkeseAcikMi ? '' : '<span class="etiket" style="margin:0">🔒 Gizli</span>'}
+            </div>
+            <h1 style="margin-bottom:.35rem">${esc(l.ListeAdi)}</h1>
+            <p class="soluk" style="margin:0 0 .65rem">
+              <a href="#/kullanici/${l.KullaniciID}">${esc(l.KullaniciAdi)}</a> tarafından · ${tarih(l.OlusturmaTarihi)} · <strong>${l.filmler.length} film</strong>${yillar.length ? ` · Dönem: ${yilAralik}` : ''}
+            </p>
+            ${l.Aciklama ? `<p style="margin:0;color:var(--ikincil-yazi);max-width:82ch;line-height:1.6">${esc(l.Aciklama)}</p>` : ''}
+          </div>
+        </div>
+
+        ${sahibim ? `
+        <div class="liste-sahip-cubuk">
+          ${eklenebilir.length ? `
+          <form class="satir" id="listeFilmEkle" style="flex:1">
+            <input id="ekleFilmFiltre" placeholder="Eklenecek filmi yazarak filtrele…" style="min-width:200px">
+            <select name="filmId" id="ekleFilmSec" required style="flex:1;min-width:230px"></select>
+            <button>Listeye ekle</button>
+          </form>` : '<span class="soluk">Veritabanındaki tüm filmler bu listede yer alıyor.</span>'}
+          <div class="satir">
+            <button type="button" class="ikincil kucuk" id="duzenleAcBtn">Listeyi düzenle</button>
+            <button type="button" class="tehlike kucuk" id="listeSil">Listeyi sil</button>
+          </div>
+        </div>
+        <form class="form duzenle-form" id="listeDuzenle" hidden style="margin-top:.9rem;max-width:680px">
           <label>Liste adı <input name="listeAdi" required maxlength="100" value="${esc(l.ListeAdi)}"></label>
-          <label>Açıklama <textarea name="aciklama" maxlength="500">${esc(l.Aciklama || '')}</textarea></label>
+          <label>Açıklama <textarea name="aciklama" maxlength="1000">${esc(l.Aciklama || '')}</textarea></label>
           <label class="yan"><input type="checkbox" name="herkeseAcik" ${l.HerkeseAcikMi ? 'checked' : ''}> Herkese açık</label>
-          <div><button>Güncelle</button></div>
-        </form>
-      </details>` : ''}
-      <table class="liste-tablo"><thead><tr><th>#</th><th></th><th>Film</th><th>Yıl</th><th></th></tr></thead><tbody>
-        ${l.filmler.map((f) => `<tr>
-          <td>${f.SiraNo ?? ''}</td>
-          <td style="width:46px">${f.AfisURL ? `<img class="mini-afis" src="${esc(f.AfisURL)}" alt="">` : ''}</td>
-          <td><a href="#/film/${f.FilmID}"><strong>${esc(f.Baslik)}</strong></a></td>
-          <td class="soluk">${f.VizyonYili}</td>
-          <td style="text-align:right">${sahibim ? `<button class="ikincil kucuk" data-cikar="${f.FilmID}">Çıkar</button>` : ''}</td>
-        </tr>`).join('') || '<tr><td colspan="5" class="soluk">Liste boş. Yukarıdan veya film sayfasından film ekleyebilirsiniz.</td></tr>'}
-      </tbody></table>
-      ${sahibim ? '<p style="margin-top:1.2rem"><button class="tehlike kucuk" id="listeSil">Listeyi sil</button></p>' : ''}`;
+          <div class="satir"><button>Güncelle</button><button type="button" class="ikincil" id="duzenleKapatBtn">Kapat</button></div>
+        </form>` : ''}
+      </section>
+
+      ${l.filmler.length ? `
+      <div class="arac liste-filtre-cubuk">
+        <input id="listeFilmAra" placeholder="Film adı, orijinal başlık veya yönetmen ara…" style="flex:1;min-width:210px">
+        <select id="listeTurSec">
+          <option value="">Tüm türler (${mevcutTurler.length})</option>
+          ${mevcutTurler.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}
+        </select>
+        <select id="listeDonemSec">
+          <option value="">Tüm dönemler</option>
+          <option value="2020">2020'ler</option>
+          <option value="2010">2010'lar</option>
+          <option value="2000">2000'ler</option>
+          <option value="1990">1990'lar</option>
+          <option value="1980">1980'ler</option>
+          <option value="1970">1970'ler</option>
+          <option value="1960">1960'lar</option>
+          <option value="1950">1950 ve öncesi</option>
+        </select>
+        <select id="listeSiralaSec">
+          <option value="sira">Liste sırası (#1 → #${l.filmler.length})</option>
+          <option value="sira_ters">Liste sırası (#${l.filmler.length} → #1)</option>
+          <option value="imdb">IMDb puanı (yüksek → düşük)</option>
+          <option value="puan">Cinelog puanı (yüksek → düşük)</option>
+          <option value="yeni">Vizyon yılı (yeni → eski)</option>
+          <option value="eski">Vizyon yılı (eski → yeni)</option>
+          <option value="sure">Süre (uzun → kısa)</option>
+          <option value="ad">Film adı (A–Z)</option>
+        </select>
+        <div class="gorunum-secici" role="group" aria-label="Görünüm modu">
+          <button type="button" class="gorunum-btn aktif" data-gorunum="detayli">☰ Sıralı Liste</button>
+          <button type="button" class="gorunum-btn" data-gorunum="izgara">⊞ Poster Izgarası</button>
+        </div>
+      </div>
+      <div class="satir" style="justify-content:space-between;margin-bottom:.85rem">
+        <span class="soluk" id="listeSayac" style="font-size:.88rem"></span>
+        <button type="button" class="ikincil kucuk" id="listeFiltreSifirla" hidden>Filtreleri sıfırla</button>
+      </div>
+      <div id="listeFilmlerAlani"></div>` : '<div class="kart"><p class="soluk" style="margin:0">Liste boş. Yukarıdan veya film sayfalarından film ekleyebilirsiniz.</p></div>'}`;
+
+    // Sahibin hızlı film ekleme seçicisi
+    const $ekleFiltre = document.getElementById('ekleFilmFiltre');
+    const $ekleSec = document.getElementById('ekleFilmSec');
+    if ($ekleSec) {
+      const doldurSec = (filtreStr = '') => {
+        const qf = filtreStr.trim().toLocaleLowerCase('tr-TR');
+        const uygun = qf
+          ? eklenebilir.filter((f) => `${f.Baslik || ''} ${f.OrijinalBaslik || ''} ${f.VizyonYili || ''}`.toLocaleLowerCase('tr-TR').includes(qf))
+          : eklenebilir;
+        $ekleSec.innerHTML = `<option value="">Listeye eklenecek filmi seçin (${uygun.length} film)…</option>`
+          + uygun.slice(0, 250).map((f) => `<option value="${f.FilmID}">${esc(f.Baslik)} (${f.VizyonYili})</option>`).join('');
+        if (qf && uygun.length === 1) $ekleSec.value = String(uygun[0].FilmID);
+      };
+      doldurSec();
+      $ekleFiltre?.addEventListener('input', () => doldurSec($ekleFiltre.value));
+    }
+
+    document.getElementById('duzenleAcBtn')?.addEventListener('click', () => {
+      const frm = document.getElementById('listeDuzenle');
+      if (frm) frm.hidden = !frm.hidden;
+    });
+    document.getElementById('duzenleKapatBtn')?.addEventListener('click', () => {
+      const frm = document.getElementById('listeDuzenle');
+      if (frm) frm.hidden = true;
+    });
+
+    if (l.filmler.length) {
+      let gorunum = 'detayli';
+      const $fAra = document.getElementById('listeFilmAra');
+      const $fTur = document.getElementById('listeTurSec');
+      const $fDonem = document.getElementById('listeDonemSec');
+      const $fSirala = document.getElementById('listeSiralaSec');
+      const $sayac = document.getElementById('listeSayac');
+      const $sifirla = document.getElementById('listeFiltreSifirla');
+      const $alan = document.getElementById('listeFilmlerAlani');
+
+      const siraSinif = (no) => (no === 1 ? 'altin' : no === 2 ? 'gumus' : no === 3 ? 'bronz' : '');
+
+      const cikarBagla = () => {
+        $alan.querySelectorAll('[data-cikar]').forEach((b) => {
+          b.onclick = async (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            try {
+              await api(`/api/listeler/${id}/filmler/${b.dataset.cikar}`, { method: 'DELETE' });
+              yonlendir();
+            } catch (e) { hataGoster(e); }
+          };
+        });
+      };
+
+      const cizListeFilmleri = () => {
+        const qf = ($fAra.value || '').trim().toLocaleLowerCase('tr-TR');
+        const secTur = $fTur.value;
+        const secDonem = $fDonem.value;
+        const secSir = $fSirala.value;
+
+        let liste = l.filmler.filter((f) => {
+          if (qf) {
+            const m = `${f.Baslik || ''} ${f.OrijinalBaslik || ''} ${f.Yonetmen || ''} ${f.VizyonYili || ''}`.toLocaleLowerCase('tr-TR');
+            if (!m.includes(qf)) return false;
+          }
+          if (secTur) {
+            const tArr = (f.Turler || '').split(',').map((x) => x.trim());
+            if (!tArr.includes(secTur)) return false;
+          }
+          if (secDonem) {
+            const y = Number(f.VizyonYili) || 0;
+            const d = Number(secDonem);
+            if (d === 1950) { if (y >= 1960) return false; }
+            else if (y < d || y >= d + 10) return false;
+          }
+          return true;
+        });
+
+        liste = [...liste];
+        if (secSir === 'sira') liste.sort((a, b) => (a.SiraNo ?? 999999) - (b.SiraNo ?? 999999));
+        else if (secSir === 'sira_ters') liste.sort((a, b) => (b.SiraNo ?? 0) - (a.SiraNo ?? 0));
+        else if (secSir === 'imdb') liste.sort((a, b) => (Number(b.ImdbPuani) || 0) - (Number(a.ImdbPuani) || 0) || (a.SiraNo ?? 999999) - (b.SiraNo ?? 999999));
+        else if (secSir === 'puan') liste.sort((a, b) => (Number(b.OrtalamaPuan) || 0) - (Number(a.OrtalamaPuan) || 0) || (a.SiraNo ?? 999999) - (b.SiraNo ?? 999999));
+        else if (secSir === 'yeni') liste.sort((a, b) => (Number(b.VizyonYili) || 0) - (Number(a.VizyonYili) || 0) || (a.SiraNo ?? 999999) - (b.SiraNo ?? 999999));
+        else if (secSir === 'eski') liste.sort((a, b) => (Number(a.VizyonYili) || 0) - (Number(b.VizyonYili) || 0) || (a.SiraNo ?? 999999) - (b.SiraNo ?? 999999));
+        else if (secSir === 'sure') liste.sort((a, b) => (Number(b.SureDakika) || 0) - (Number(a.SureDakika) || 0));
+        else if (secSir === 'ad') liste.sort((a, b) => String(a.Baslik || '').localeCompare(String(b.Baslik || ''), 'tr'));
+
+        const filtreAktif = Boolean(qf || secTur || secDonem || secSir !== 'sira');
+        $sifirla.hidden = !filtreAktif;
+        $sayac.textContent = `${liste.length} / ${l.filmler.length} film gösteriliyor`;
+
+        if (!liste.length) {
+          $alan.innerHTML = '<div class="kart"><p class="soluk" style="margin:0">Seçilen filtrelere uyan film bulunamadı.</p></div>';
+          return;
+        }
+
+        if (gorunum === 'izgara') {
+          $alan.innerHTML = `<div class="izgara">${liste.map((f) => {
+            const rozetler = [
+              f.SiraNo != null ? `<span class="afis-sira-rozet ${siraSinif(f.SiraNo)}">#${f.SiraNo}</span>` : '',
+              afisPuanRozeti(f),
+            ].join('');
+            return `
+              <div class="film-kart">
+                <a href="#/film/${f.FilmID}" style="color:inherit;display:contents">
+                  ${afis(f, rozetler)}
+                  <h3 title="${esc(f.Baslik)}">${esc(f.Baslik)}</h3>
+                </a>
+                <div class="film-meta">
+                  <span>${f.VizyonYili}${f.SureDakika ? ` · ${f.SureDakika} dk` : ''}</span>
+                  ${sahibim ? `<button type="button" class="ikincil kucuk" style="padding:.15rem .45rem;font-size:.74rem" data-cikar="${f.FilmID}">Çıkar</button>` : `<span>${esc((f.Yonetmen || '').split(',')[0] || '')}</span>`}
+                </div>
+                <div class="film-turler">${esc(f.Turler || '')}</div>
+              </div>`;
+          }).join('')}</div>`;
+        } else {
+          $alan.innerHTML = `<div class="liste-sira-kapsayici">${liste.map((f, idx) => {
+            const no = f.SiraNo ?? (idx + 1);
+            const turler = (f.Turler || '').split(',').map((t) => t.trim()).filter(Boolean);
+            const orijinalFarkli = f.OrijinalBaslik && f.OrijinalBaslik.toLocaleLowerCase('tr-TR') !== f.Baslik.toLocaleLowerCase('tr-TR');
+            return `
+              <article class="liste-sira-kart">
+                <div class="liste-sira-no ${siraSinif(no)}">#${no}</div>
+                <a href="#/film/${f.FilmID}" class="liste-sira-afis">
+                  ${afis(f)}
+                </a>
+                <div class="liste-sira-govde">
+                  <div class="satir" style="justify-content:space-between;align-items:flex-start;gap:.75rem">
+                    <div>
+                      <a href="#/film/${f.FilmID}" class="liste-sira-baslik">${esc(f.Baslik)}</a>
+                      <div class="soluk" style="font-size:.86rem;margin-top:.18rem">
+                        ${orijinalFarkli ? `<span>${esc(f.OrijinalBaslik)}</span> · ` : ''}
+                        <span>${f.VizyonYili}</span>
+                        ${f.SureDakika ? ` · <span>${f.SureDakika} dk</span>` : ''}
+                        ${f.Yonetmen ? ` · <span>Yönetmen: <strong style="color:var(--ikincil-yazi);font-weight:600">${esc(f.Yonetmen)}</strong></span>` : ''}
+                      </div>
+                    </div>
+                    <div class="satir" style="gap:.4rem;justify-content:flex-end">
+                      ${platformMiniRozetlerHtml(f)}
+                      ${f.OrtalamaPuan != null
+                        ? `<span class="etiket" style="margin:0;color:var(--altin);border-color:rgba(251,191,36,.35)">${yildiz(f.OrtalamaPuan)}</span>`
+                        : ''}
+                      ${sahibim ? `<button type="button" class="ikincil kucuk" data-cikar="${f.FilmID}">Çıkar</button>` : ''}
+                    </div>
+                  </div>
+                  ${turler.length ? `<div class="satir" style="gap:.35rem;margin-top:.55rem">${turler.map((t) => `<span class="etiket" style="margin:0">${esc(t)}</span>`).join('')}</div>` : ''}
+                </div>
+              </article>`;
+          }).join('')}</div>`;
+        }
+        cikarBagla();
+      };
+
+      [$fAra, $fTur, $fDonem, $fSirala].forEach((el) => {
+        el.addEventListener('input', cizListeFilmleri);
+        el.addEventListener('change', cizListeFilmleri);
+      });
+      $sifirla.addEventListener('click', () => {
+        $fAra.value = '';
+        $fTur.value = '';
+        $fDonem.value = '';
+        $fSirala.value = 'sira';
+        cizListeFilmleri();
+      });
+      $app.querySelectorAll('[data-gorunum]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          gorunum = btn.dataset.gorunum;
+          $app.querySelectorAll('[data-gorunum]').forEach((b) => b.classList.toggle('aktif', b === btn));
+          cizListeFilmleri();
+        });
+      });
+
+      cizListeFilmleri();
+    }
 
     document.getElementById('listeFilmEkle')?.addEventListener('submit', async (e) => {
       e.preventDefault(); const filmId = new FormData(e.target).get('filmId');
+      if (!filmId) return;
       try { await api(`/api/listeler/${id}/filmler`, { method: 'POST', body: { filmId } });
         bildir('Film listeye eklendi.'); yonlendir(); } catch (err) { hataGoster(err); }
     });
@@ -633,9 +1045,6 @@ const sayfalar = {
         body: { listeAdi: fd.get('listeAdi'), aciklama: fd.get('aciklama'), herkeseAcik: fd.get('herkeseAcik') === 'on' } });
       bildir('Liste güncellendi.'); yonlendir(); } catch (err) { hataGoster(err); }
     });
-    $app.querySelectorAll('[data-cikar]').forEach((b) => { b.onclick = async () => {
-      try { await api(`/api/listeler/${id}/filmler/${b.dataset.cikar}`, { method: 'DELETE' }); yonlendir(); } catch (e) { hataGoster(e); }
-    }; });
     document.getElementById('listeSil')?.addEventListener('click', async () => {
       if (!confirm('Liste kalıcı olarak silinsin mi?')) return;
       try { await api(`/api/listeler/${id}`, { method: 'DELETE' }); location.hash = '#/listeler'; } catch (e) { hataGoster(e); }
@@ -1234,16 +1643,20 @@ const sayfalar = {
           <select id="izlenecekSirala">
             <option value="eklenme_yeni">Eklenme tarihi (En yeni)</option>
             <option value="eklenme_eski">Eklenme tarihi (En eski)</option>
-            <option value="puan_yuksek">Ortalama puan (Yüksek → Düşük)</option>
+            <option value="rastgele">🎲 Rastgele sırala (Shuffle)</option>
+            <option value="imdb_yuksek">IMDb puanı (Yüksek → Düşük)</option>
+            <option value="puan_yuksek">Cinelog puanı (Yüksek → Düşük)</option>
             <option value="yil_yeni">Vizyon yılı (Yeni → Eski)</option>
             <option value="yil_eski">Vizyon yılı (Eski → Yeni)</option>
             <option value="sure_kisa">Süre (Kısa → Uzun)</option>
             <option value="sure_uzun">Süre (Uzun → Kısa)</option>
             <option value="ad">Film adı (A–Z)</option>
           </select>
+          <button type="button" class="karistir-btn" id="izlenecekKaristirBtn" title="İzlenecekler listesini rastgele karıştır ve bir film öner">🎲 Karıştır</button>
           <button type="button" class="ikincil kucuk" id="izlenecekSifirla" hidden>Sıfırla</button>
         </div>
         <div class="soluk" id="izlenecekSayac" style="font-size:.85rem;margin:-.35rem 0 .85rem"></div>
+        <div id="izlenecekRastgeleOneri" hidden></div>
         <div class="izgara" id="izlenecekListeKap"></div>
       </div>
 
@@ -1341,10 +1754,24 @@ const sayfalar = {
       });
     };
 
+    let rastgeleSiraMap = new Map();
+    const fisherYatesKaristir = () => {
+      const ids = p.izlenecekler.map((f) => f.FilmID);
+      for (let i = ids.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+      }
+      rastgeleSiraMap = new Map(ids.map((fid, idx) => [fid, idx]));
+    };
+
     const izlenecekCiz = () => {
       const ara = document.getElementById('izlenecekAra').value.trim().toLocaleLowerCase('tr');
       const tur = izlTurSel.value;
       const sirala = document.getElementById('izlenecekSirala').value;
+
+      if (sirala === 'rastgele' && rastgeleSiraMap.size === 0) {
+        fisherYatesKaristir();
+      }
 
       let liste = p.izlenecekler.filter((f) => {
         if (ara) {
@@ -1359,8 +1786,10 @@ const sayfalar = {
       });
 
       liste = liste.slice().sort((a, b) => {
+        if (sirala === 'rastgele') return (rastgeleSiraMap.get(a.FilmID) ?? 0) - (rastgeleSiraMap.get(b.FilmID) ?? 0);
         if (sirala === 'eklenme_eski') return new Date(a.EklenmeTarihi) - new Date(b.EklenmeTarihi);
-        if (sirala === 'puan_yuksek') return (Number(b.OrtalamaPuan ?? -1) - Number(a.OrtalamaPuan ?? -1)) || a.Baslik.localeCompare(b.Baslik, 'tr');
+        if (sirala === 'imdb_yuksek') return (Number(b.ImdbPuani ?? -1) - Number(a.ImdbPuani ?? -1)) || a.Baslik.localeCompare(b.Baslik, 'tr');
+        if (sirala === 'puan_yuksek') return (Number(b.OrtalamaPuan ?? -1) - Number(a.OrtalamaPuan ?? -1)) || (Number(b.ImdbPuani ?? -1) - Number(a.ImdbPuani ?? -1));
         if (sirala === 'yil_yeni') return (b.VizyonYili - a.VizyonYili) || a.Baslik.localeCompare(b.Baslik, 'tr');
         if (sirala === 'yil_eski') return (a.VizyonYili - b.VizyonYili) || a.Baslik.localeCompare(b.Baslik, 'tr');
         if (sirala === 'sure_kisa') return (Number(a.SureDakika ?? 9999) - Number(b.SureDakika ?? 9999)) || a.Baslik.localeCompare(b.Baslik, 'tr');
@@ -1372,14 +1801,43 @@ const sayfalar = {
       const filtreVar = Boolean(ara || tur || sirala !== 'eklenme_yeni');
       document.getElementById('izlenecekSifirla').hidden = !filtreVar;
       document.getElementById('izlenecekSayac').textContent = p.izlenecekler.length
-        ? `${p.izlenecekler.length} filmden ${liste.length} tanesi gösteriliyor`
+        ? `${p.izlenecekler.length} filmden ${liste.length} tanesi gösteriliyor${sirala === 'rastgele' ? ' · 🎲 Rastgele (Shuffle) sıralama aktif' : ''}`
         : '';
+
+      const oneriKap = document.getElementById('izlenecekRastgeleOneri');
+      if (sirala === 'rastgele' && liste.length > 0) {
+        const secilen = liste[0];
+        oneriKap.hidden = false;
+        oneriKap.innerHTML = `
+          <div class="rastgele-oneri-kart">
+            <a href="#/film/${secilen.FilmID}" class="rastgele-oneri-afis">${afis(secilen)}</a>
+            <div class="rastgele-oneri-govde">
+              <div class="prestij-rozet" style="width:fit-content;margin-bottom:.35rem">🎲 Bugün Ne İzlesem? — Rastgele Seçim</div>
+              <h3 style="margin:0 0 .25rem;font-size:1.25rem"><a href="#/film/${secilen.FilmID}" style="color:var(--yazi)">${esc(secilen.Baslik)}</a></h3>
+              <div class="soluk" style="font-size:.88rem;margin-bottom:.55rem">
+                ${secilen.OrijinalBaslik && secilen.OrijinalBaslik !== secilen.Baslik ? `${esc(secilen.OrijinalBaslik)} · ` : ''}${secilen.VizyonYili}${secilen.SureDakika ? ` · ${secilen.SureDakika} dk` : ''}${secilen.Turler ? ` · ${esc(secilen.Turler)}` : ''}
+              </div>
+              <div class="satir" style="gap:.45rem;margin-bottom:.75rem">${platformMiniRozetlerHtml(secilen)}</div>
+              <div class="satir">
+                <a href="#/film/${secilen.FilmID}"><button type="button" class="kucuk">Filme git →</button></a>
+                <button type="button" class="ikincil kucuk" id="tekrarKaristirBtn">🎲 Tekrar karıştır</button>
+              </div>
+            </div>
+          </div>`;
+        document.getElementById('tekrarKaristirBtn').onclick = () => {
+          fisherYatesKaristir();
+          izlenecekCiz();
+        };
+      } else {
+        oneriKap.hidden = true;
+        oneriKap.innerHTML = '';
+      }
 
       const kap = document.getElementById('izlenecekListeKap');
       kap.innerHTML = liste.length
         ? liste.map((f) => `
           <div class="film-kart">
-            <a href="#/film/${f.FilmID}">${afis(f, f.OrtalamaPuan != null ? `<span class="afis-puan-rozet">${yildiz(f.OrtalamaPuan)}</span>` : '')}</a>
+            <a href="#/film/${f.FilmID}">${afis(f, afisPuanRozeti(f))}</a>
             <h3 title="${esc(f.Baslik)}"><a href="#/film/${f.FilmID}" style="color:var(--yazi)">${esc(f.Baslik)}</a></h3>
             <div class="film-meta">
               <span>${f.VizyonYili}${f.SureDakika ? ` · ${f.SureDakika} dk` : ''}</span>
@@ -1408,12 +1866,27 @@ const sayfalar = {
     };
 
     ['izlenecekAra', 'izlenecekTur', 'izlenecekSirala'].forEach((id) => {
-      document.getElementById(id).addEventListener(id === 'izlenecekAra' ? 'input' : 'change', izlenecekCiz);
+      document.getElementById(id).addEventListener(id === 'izlenecekAra' ? 'input' : 'change', () => {
+        if (id === 'izlenecekSirala' && document.getElementById('izlenecekSirala').value === 'rastgele') {
+          fisherYatesKaristir();
+        }
+        izlenecekCiz();
+      });
     });
+    document.getElementById('izlenecekKaristirBtn').onclick = () => {
+      if (!p.izlenecekler.length) {
+        bildir('İzlenecekler listenizde henüz film yok.', true);
+        return;
+      }
+      fisherYatesKaristir();
+      document.getElementById('izlenecekSirala').value = 'rastgele';
+      izlenecekCiz();
+    };
     document.getElementById('izlenecekSifirla').onclick = () => {
       document.getElementById('izlenecekAra').value = '';
       izlTurSel.value = '';
       document.getElementById('izlenecekSirala').value = 'eklenme_yeni';
+      rastgeleSiraMap.clear();
       izlenecekCiz();
     };
 

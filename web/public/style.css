@@ -873,3 +873,422 @@ a.etiket:hover { border-color: var(--vurgu); color: #fff; }
   .gunluk-satir .afis { width: 115px; }
   .gunluk-baslik { font-size: 1.08rem; }
 }
+
+/* Prestijli Film Listeleri & Sıralı Liste Görünümü */
+.liste-kart {
+  display: flex;
+  flex-direction: column;
+}
+.liste-kart.prestij {
+  background: linear-gradient(155deg, rgba(35, 30, 22, 0.96) 0%, rgba(22, 26, 35, 0.98) 52%);
+  border-color: rgba(245, 158, 11, 0.28);
+}
+.liste-kart.prestij:hover {
+  border-color: var(--vurgu-acik);
+  box-shadow: 0 16px 38px rgba(245, 158, 11, 0.16);
+}
+.liste-kart-aciklama {
+  margin: .2rem 0 0;
+  color: var(--ikincil-yazi);
+  font-size: .88rem;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.prestij-rozet {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  font-size: .75rem;
+  font-weight: 700;
+  padding: .2rem .6rem;
+  border-radius: 99px;
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--vurgu-acik);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+}
+.afis-kolaj-hucre {
+  position: relative;
+}
+.kolaj-sira-etiket {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  background: rgba(9, 11, 15, 0.86);
+  color: var(--vurgu-acik);
+  font-size: .68rem;
+  font-weight: 800;
+  padding: .08rem .36rem;
+  border-radius: 4px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
+
+.liste-baslik-kart {
+  padding: 1.45rem 1.6rem;
+  margin-bottom: 1.25rem;
+  background: linear-gradient(135deg, rgba(31, 27, 46, 0.94) 0%, rgba(22, 26, 35, 0.98) 65%);
+  border: 1px solid var(--cizgi-guclu);
+}
+.liste-sahip-cubuk {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .8rem;
+  flex-wrap: wrap;
+  margin-top: 1.1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--cizgi);
+}
+.liste-filtre-cubuk {
+  background: var(--kart);
+  border: 1px solid var(--cizgi);
+  border-radius: 12px;
+  padding: .75rem .9rem;
+  margin-bottom: .75rem;
+}
+
+.gorunum-secici {
+  display: inline-flex;
+  background: var(--zemin2);
+  border: 1px solid var(--cizgi-guclu);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+.gorunum-btn {
+  background: transparent;
+  color: var(--soluk);
+  border: none;
+  padding: .42rem .72rem;
+  border-radius: 7px;
+  font-size: .84rem;
+  font-weight: 600;
+}
+.gorunum-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--yazi);
+  transform: none;
+}
+.gorunum-btn.aktif {
+  background: var(--vurgu);
+  color: #191002;
+}
+
+.afis-sira-rozet {
+  position: absolute;
+  top: .5rem;
+  left: .5rem;
+  background: rgba(11, 13, 18, 0.9);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: .76rem;
+  font-weight: 800;
+  padding: .2rem .5rem;
+  border-radius: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.afis-sira-rozet.altin { background: linear-gradient(135deg, #f59e0b, #b45309); color: #fff; border-color: #fde68a; }
+.afis-sira-rozet.gumus { background: linear-gradient(135deg, #94a3b8, #475569); color: #fff; border-color: #e2e8f0; }
+.afis-sira-rozet.bronz { background: linear-gradient(135deg, #d97706, #7c2d12); color: #fff; border-color: #fdba74; }
+
+.liste-sira-kapsayici {
+  display: grid;
+  gap: .75rem;
+}
+.liste-sira-kart {
+  display: grid;
+  grid-template-columns: 58px 84px 1fr;
+  gap: 1.05rem;
+  align-items: center;
+  padding: .85rem 1.05rem;
+  background: var(--kart);
+  border: 1px solid var(--cizgi);
+  border-radius: 13px;
+  transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease;
+}
+.liste-sira-kart:hover {
+  border-color: rgba(245, 158, 11, 0.45);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
+}
+.liste-sira-no {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--zemin2);
+  border: 1px solid var(--cizgi-guclu);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 1.02rem;
+  color: var(--ikincil-yazi);
+  font-variant-numeric: tabular-nums;
+}
+.liste-sira-no.altin {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(180, 83, 9, 0.28));
+  border-color: var(--vurgu-acik);
+  color: #fde68a;
+  font-size: 1.12rem;
+}
+.liste-sira-no.gumus {
+  background: linear-gradient(135deg, rgba(148, 163, 184, 0.24), rgba(71, 85, 105, 0.28));
+  border-color: #cbd5e1;
+  color: #f1f5f9;
+  font-size: 1.08rem;
+}
+.liste-sira-no.bronz {
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.24), rgba(124, 45, 18, 0.28));
+  border-color: #fb923c;
+  color: #fed7aa;
+  font-size: 1.08rem;
+}
+.liste-sira-afis {
+  width: 84px;
+  display: block;
+}
+.liste-sira-afis .afis {
+  width: 84px;
+  border-radius: 8px;
+  font-size: 1.15rem;
+}
+.liste-sira-govde {
+  min-width: 0;
+}
+.liste-sira-baslik {
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: var(--yazi);
+  line-height: 1.28;
+}
+.liste-sira-baslik:hover {
+  color: var(--vurgu-acik);
+}
+
+@media (max-width: 640px) {
+  .liste-sira-kart {
+    grid-template-columns: 44px 66px 1fr;
+    gap: .75rem;
+    padding: .75rem;
+  }
+  .liste-sira-no { width: 42px; height: 42px; font-size: .88rem; }
+  .liste-sira-afis, .liste-sira-afis .afis { width: 66px; }
+  .liste-sira-baslik { font-size: 1rem; }
+}
+
+/* Küresel Platform Puanları (IMDb, Letterboxd, Rotten Tomatoes, Metacritic) & Sıralama Rozetleri */
+.afis-puan-rozet.imdb-kose {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  background: rgba(11, 13, 18, 0.9);
+  border-color: rgba(245, 197, 24, 0.45);
+  color: #f8fafc;
+}
+.imdb-mini-etiket {
+  background: #f5c518;
+  color: #111;
+  font-size: .64rem;
+  font-weight: 900;
+  padding: .06rem .3rem;
+  border-radius: 3px;
+  letter-spacing: .02em;
+}
+
+.platform-puan-seridi {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: .65rem;
+  margin: .75rem 0 .85rem;
+}
+.plat-kart {
+  background: rgba(12, 15, 21, 0.78);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--cizgi-guclu);
+  border-radius: 12px;
+  padding: .7rem .85rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: .28rem;
+  transition: border-color .15s ease, transform .15s ease;
+}
+.plat-kart:hover {
+  transform: translateY(-2px);
+}
+.plat-kart.imdb { border-color: rgba(245, 197, 24, 0.42); }
+.plat-kart.lb   { border-color: rgba(0, 224, 84, 0.34); }
+.plat-kart.rt   { border-color: rgba(250, 50, 10, 0.38); }
+.plat-kart.mc   { border-color: rgba(102, 204, 51, 0.36); }
+.plat-kart.cinelog { border-color: rgba(255, 255, 255, 0.14); background: rgba(18, 22, 31, 0.65); }
+
+.plat-ust {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .4rem;
+}
+.plat-logo {
+  font-size: .77rem;
+  font-weight: 800;
+  letter-spacing: .01em;
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+}
+.plat-logo.imdb {
+  background: #f5c518;
+  color: #121212;
+  padding: .1rem .44rem;
+  border-radius: 5px;
+  font-weight: 900;
+}
+.plat-logo.lb { color: #d8e0e8; }
+.lb-noktalar {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+}
+.lb-noktalar i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.lb-noktalar i:nth-child(1) { background: #ff8000; }
+.lb-noktalar i:nth-child(2) { background: #00e054; }
+.lb-noktalar i:nth-child(3) { background: #40bcf4; }
+.plat-logo.rt { color: #ff6b57; }
+.plat-logo.mc { color: #e2e8f0; }
+.plat-logo.cinelog { color: var(--vurgu-acik); }
+
+.plat-olcek {
+  font-size: .74rem;
+  color: var(--soluk);
+  font-weight: 600;
+}
+.plat-deger {
+  font-size: 1.5rem;
+  font-weight: 900;
+  color: #fff;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.plat-kart.imdb .plat-deger { color: #fde047; }
+.plat-kart.lb .plat-deger   { color: #4ade80; }
+.plat-kart.rt .plat-deger   { color: #ff7a66; }
+
+.plat-deger-satir {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  margin-top: .1rem;
+}
+.mc-kutu {
+  display: inline-grid;
+  place-items: center;
+  min-width: 38px;
+  height: 34px;
+  padding: 0 .45rem;
+  border-radius: 7px;
+  font-size: 1.1rem;
+  font-weight: 900;
+  color: #111;
+  font-variant-numeric: tabular-nums;
+}
+.mc-yesil   { background: #66cc33; color: #071902; }
+.mc-sari    { background: #ffcc33; color: #1c1300; }
+.mc-kirmizi { background: #ff4b4b; color: #fff; }
+
+.plat-alt, .plat-alt-yan {
+  font-size: .75rem;
+  color: var(--soluk);
+  line-height: 1.25;
+}
+
+.siralama-kusagi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin: 0 0 .95rem;
+}
+.siralama-hap {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .28rem .72rem;
+  border-radius: 99px;
+  font-size: .8rem;
+  font-weight: 600;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(180, 83, 9, 0.16));
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  transition: transform .15s ease, border-color .15s ease, background .15s ease;
+}
+.siralama-hap strong {
+  color: #fff;
+  font-weight: 900;
+}
+.siralama-hap:hover {
+  transform: translateY(-1px);
+  border-color: #fde047;
+  background: rgba(245, 158, 11, 0.28);
+  color: #fff;
+}
+
+/* Liste ve öneri kartları için kompakt platform rozetleri */
+.plat-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: .28rem;
+  font-size: .76rem;
+  font-weight: 700;
+  padding: .18rem .52rem;
+  border-radius: 7px;
+  background: var(--zemin2);
+  border: 1px solid var(--cizgi-guclu);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.plat-mini.imdb { border-color: rgba(245, 197, 24, 0.45); color: #fde047; }
+.plat-mini.imdb strong { background: #f5c518; color: #111; padding: 0 .26rem; border-radius: 3px; font-size: .68rem; }
+.plat-mini.lb   { border-color: rgba(0, 224, 84, 0.38); color: #86efac; }
+.plat-mini.lb strong { color: #00e054; }
+.plat-mini.rt   { border-color: rgba(250, 50, 10, 0.38); color: #fca5a5; }
+.plat-mini.mc.mc-yesil   { background: rgba(102, 204, 51, 0.16); border-color: rgba(102, 204, 51, 0.5); color: #bbf7d0; }
+.plat-mini.mc.mc-sari    { background: rgba(255, 204, 51, 0.16); border-color: rgba(255, 204, 51, 0.5); color: #fef08a; }
+.plat-mini.mc.mc-kirmizi { background: rgba(255, 75, 75, 0.16); border-color: rgba(255, 75, 75, 0.5); color: #fecaca; }
+
+/* İzlenecekler Shuffle (Karıştır) Butonu ve Rastgele Öneri Kartı */
+.karistir-btn {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #fff;
+  font-weight: 800;
+  padding: .55rem .95rem;
+  border-radius: 9px;
+  box-shadow: 0 6px 18px rgba(234, 88, 12, 0.28);
+}
+.karistir-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #fbbf24, #f97316);
+}
+.rastgele-oneri-kart {
+  display: grid;
+  grid-template-columns: 105px 1fr;
+  gap: 1.2rem;
+  align-items: center;
+  padding: 1.1rem 1.25rem;
+  margin-bottom: 1.2rem;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(22, 26, 35, 0.96) 62%);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+.rastgele-oneri-afis, .rastgele-oneri-afis .afis {
+  width: 105px;
+  display: block;
+}
+@media (max-width: 600px) {
+  .rastgele-oneri-kart { grid-template-columns: 82px 1fr; gap: .85rem; padding: .9rem; }
+  .rastgele-oneri-afis, .rastgele-oneri-afis .afis { width: 82px; }
+}
