@@ -1,6 +1,42 @@
 // SQL Server bağlantısı (mssql paketi, arka planda "tedious" sürücüsü)
 require('dotenv').config();
 const sql = require('mssql');
+const { execFileSync } = require('child_process');
+
+function calisanSqlOrnekleriniBul() {
+  if (process.platform !== 'win32') return [];
+
+  try {
+    const script = "Get-CimInstance Win32_Service | Where-Object { $_.State -eq 'Running' -and ($_.Name -eq 'MSSQLSERVER' -or $_.Name -like 'MSSQL$*') } | Select-Object -ExpandProperty Name";
+    const cikti = execFileSync('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-Command', script,
+    ], { encoding: 'utf8', timeout: 5000, windowsHide: true });
+
+    return cikti
+      .split(/\r?\n/)
+      .map((satir) => satir.trim())
+      .filter(Boolean)
+      .map((ad) => ad === 'MSSQLSERVER' ? 'MSSQLSERVER' : ad.split('$')[1])
+      .filter(Boolean);
+  } catch (_) {
+    return [];
+  }
+}
+
+const autoDiscover = process.env.DB_AUTO_DISCOVER !== 'false';
+const localHost = !process.env.DB_SERVER || ['localhost', '127.0.0.1', '.'].includes(String(process.env.DB_SERVER).trim().toLowerCase());
+let runningInstances = [];
+let discoveredInstance = null;
+
+if (autoDiscover && localHost) {
+  runningInstances = calisanSqlOrnekleriniBul();
+
+  // Varsayılan örnek önce; yalnızca adlandırılmış örnek kalmışsa onu kullan.
+  if (!runningInstances.includes('MSSQLSERVER') && runningInstances.length > 0) {
+    discoveredInstance = runningInstances[0];
+  }
+}
 
 const config = {
   server: process.env.DB_SERVER || 'localhost',
@@ -14,9 +50,11 @@ const config = {
   pool: { max: 10, min: 0, idleTimeoutMillis: 30000 },
 };
 
-// Adlandırılmış örnek (ör. SQLEXPRESS02) VEYA sabit port: ikisinden biri kullanılır
+// Sabit port; otomatik keşif; açıkça tanımlanan örnek sırasıyla kullanılır.
 if (process.env.DB_PORT) {
   config.port = Number(process.env.DB_PORT);
+} else if (runningInstances.length > 0) {
+  if (discoveredInstance) config.options.instanceName = discoveredInstance;
 } else if (process.env.DB_INSTANCE) {
   config.options.instanceName = process.env.DB_INSTANCE;
 }

@@ -2034,11 +2034,23 @@ const sayfalar = {
             <span>Şifre</span>
             <a href="#/sifremi-unuttum" style="font-size:.83rem">Şifremi unuttum</a>
           </span>
-          <input name="sifre" type="password" required autocomplete="current-password">
+          <span class="sifre-goster">
+            <input name="sifre" type="password" required autocomplete="current-password">
+            <button type="button" class="ikincil kucuk" data-sifre-goster aria-label="Şifreyi göster" aria-pressed="false">Göster</button>
+          </span>
         </label>
         <div><button>Giriş</button></div>
         <p class="soluk" style="margin:0">Hesabınız yok mu? <a href="#/kayit">Kayıt olun</a>.</p>
       </form>`;
+    const sifreInput = document.querySelector('#girisForm [name="sifre"]');
+    const sifreGoster = document.querySelector('[data-sifre-goster]');
+    sifreGoster.addEventListener('click', () => {
+      const gorunur = sifreInput.type === 'password';
+      sifreInput.type = gorunur ? 'text' : 'password';
+      sifreGoster.textContent = gorunur ? 'Gizle' : 'Göster';
+      sifreGoster.setAttribute('aria-label', gorunur ? 'Şifreyi gizle' : 'Şifreyi göster');
+      sifreGoster.setAttribute('aria-pressed', String(gorunur));
+    });
     document.getElementById('girisForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       try { ben = await api('/api/giris', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });

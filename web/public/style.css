@@ -533,6 +533,8 @@ a.etiket:hover { border-color: var(--vurgu); color: #fff; }
 .form { display: grid; gap: .85rem; max-width: 560px; }
 .form label { display: grid; gap: .3rem; color: var(--ikincil-yazi); font-size: .88rem; font-weight: 500; }
 .form .yan { display: flex; gap: .5rem; align-items: center; color: var(--yazi); cursor: pointer; }
+.sifre-goster { display: flex; gap: .45rem; }
+.sifre-goster input { flex: 1; min-width: 0; }
 .duzenle-form { background: var(--zemin2); padding: 1rem; border-radius: 10px; border: 1px solid var(--cizgi-guclu); }
 
 .sekmeler { display: flex; gap: .45rem; border-bottom: 1px solid var(--cizgi); margin: 1.2rem 0 1.2rem; padding-bottom: .6rem; flex-wrap: wrap; }
